@@ -76,6 +76,12 @@ def build(root: Path) -> dict:
     registered = _indexed_paths(root)
     rows = []
     for p in sorted(docs.rglob("*.md")):
+        # 别名目录是符号链接（docs/facts -> docs/事实源 等，allin 用它们做 ASCII 入口）。
+        # rglob 会跟着进去，同一篇文档于是被记两次：实测 728 行里 365 行是别名副本，
+        # 且别名行的 `effective_from` 全空（git 不跟踪链接路径）。于是「728 篇 / 登记 134」
+        # 这个数字因此翻倍失真。判据：解析后路径 ≠ 字面路径 ⇒ 这行是别名，跳过。
+        if p.resolve() != p:
+            continue
         rel = str(p.relative_to(root)).replace("\\", "/")
         if any(part in SKIP_DIRS for part in p.parts):
             continue
