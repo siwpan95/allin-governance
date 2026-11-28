@@ -81,6 +81,10 @@ packages = [
   "allin_governance._github",
   "allin_governance._secret_scan",
   "allin_governance._facts",
+  # 2026-11-29：`ledger draft` 的模块目录漏登记 ⇒ wheel/sdist 里都没有
+  # `allin_governance._ledger`，装完包一跑 `ledger` 就 ModuleNotFoundError。
+  # 由 `release_preflight.py --install` 拦住（双产物各装一次各跑一遍子命令）。
+  "allin_governance._ledger",
 ]
 
 [tool.setuptools.package-data]
