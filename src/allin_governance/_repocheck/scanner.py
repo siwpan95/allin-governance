@@ -154,6 +154,38 @@ def discover_projects(root: str | os.PathLike, exclude: Iterable[str] | None = N
     return projects
 
 
+#: 「这是多项目仓」的显式标记。有其一才自动发现子项目；都没有就当单仓。
+#: 依据：主流工具一律以**清单声明**判定 workspace（npm/yarn 的 `workspaces`、
+#: pnpm-workspace.yaml、lerna.json、nx.json、rush.json、go.work、Cargo 的 [workspace]），
+#: 没有标记就回落到「单 scope 项目」，从不靠目录长相猜。
+WORKSPACE_MARKERS = (
+    "pnpm-workspace.yaml", "lerna.json", "nx.json", "rush.json", "go.work",
+)
+
+
+def declares_workspace(root: Path) -> bool:
+    """根目录是否**显式声明**自己是多项目仓（而不是「看起来像」）。"""
+    for name in WORKSPACE_MARKERS:
+        if (root / name).exists():
+            return True
+    pkg = root / "package.json"
+    if pkg.is_file():
+        try:
+            import json
+            if (json.loads(pkg.read_text(encoding="utf-8", errors="replace")).get("workspaces")):
+                return True
+        except Exception:                              # noqa: BLE001  坏 json 不算声明
+            pass
+    cargo = root / "Cargo.toml"
+    if cargo.is_file():
+        try:
+            if "[workspace]" in cargo.read_text(encoding="utf-8", errors="replace"):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def _is_project(directory: Path, exclude: frozenset[str], max_py_depth: int) -> bool:
     """判断单个目录是否像一个项目（见 :func:`discover_projects`）。"""
     if (directory / ".git").exists():
@@ -303,7 +335,7 @@ def scan(root: str | os.PathLike, *, exclude: Iterable[str] | None = None,
          depth: int = 2, skip_ids: Iterable[int] = (),
          workers: int = 1, progress=None, with_gates: bool = False,
          include_self: bool = False, only_gates: bool = False,
-         with_tests: bool = False) -> list[dict]:
+         with_tests: bool = False, single_repo: bool = True) -> list[dict]:
     """发现项目并逐个体检。
 
     ``workers > 1`` 时按项目并发（IO 与子进程为主，GIL 影响很小）。
@@ -319,7 +351,15 @@ def scan(root: str | os.PathLike, *, exclude: Iterable[str] | None = None,
     而仓根从来不是被检查的「项目」。这不是方便开关，是让仓根可被评估的唯一途径。
     """
     root_path = Path(root)
-    projects = discover_projects(root, exclude=exclude, max_py_depth=depth)
+    # 根自己就是 git 仓、且没声明 workspace ⇒ 它是**一个项目**，子目录不是「项目」。
+    # 旧行为会把 agent/agent、agent/tests 之类的包目录当独立项目，报「无 .git / 无 README」
+    # ——那不是发现，是误判（2026-11-29 用户在 agent 上实测）。
+    # 多项目仓请显式 `--profile monorepo`（allin 的门禁就是这么调的）。
+    single_repo = bool(single_repo) and (root_path / ".git").exists()         and not declares_workspace(root_path)
+    if single_repo:
+        projects = [str(root_path)]
+    else:
+        projects = discover_projects(root, exclude=exclude, max_py_depth=depth)
     if not projects and root_path.is_dir() and _is_project(
             root_path, _merge_exclude(exclude), depth):
         projects = [str(root_path)]

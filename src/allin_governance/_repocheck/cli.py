@@ -355,6 +355,9 @@ def run(args: argparse.Namespace) -> int:
         with_tests=args.tests,
         include_self=args.include_self,
         only_gates=args.only_gates,
+        # monorepo profile 明确声明「根下是多项目」，此时才自动发现子项目；
+        # 其余情况：根有 .git 就当一个项目判（见 scanner.declares_workspace）。
+        single_repo=(args.profile != "monorepo"),
     )
     if not results:
         print(f"未发现任何项目：{root}", file=sys.stderr)

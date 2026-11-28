@@ -422,7 +422,16 @@ _SENSITIVE_NAMES = frozenset({
     ".npmrc", ".pypirc", "credentials.json", "id_rsa", "id_dsa",
     "id_ecdsa", "id_ed25519", "secring.gpg", "keystore.jks",
 })
-_SENSITIVE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".jks", ".keystore")
+#: `.key` / `.p12` / `.pfx` / `.jks` / `.keystore` 按后缀判（这些后缀本身就只装密钥）。
+#: `.pem` **不在此列**：它既装私钥也装**公开证书**——CA 根证书本来就该公开分发
+#: （agent/trust/ca/digicert-root-g4.pem 实测被判 error）。判据改看内容头（见下）。
+_SENSITIVE_SUFFIXES = (".key", ".p12", ".pfx", ".jks", ".keystore")
+
+#: PEM 私钥头：``BEGIN PRIVATE KEY`` / ``RSA PRIVATE KEY`` / ``EC PRIVATE KEY`` /
+#: ``ENCRYPTED PRIVATE KEY`` / ``OPENSSH PRIVATE KEY`` 全覆盖；
+#: 而 ``BEGIN CERTIFICATE`` / ``BEGIN PUBLIC KEY`` 是公开物，不判。
+#: 与主流密钥扫描器同口径（gitleaks / trufflehog 都匹配 ``BEGIN … PRIVATE KEY``）。
+_PEM_PRIVATE = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----")
 _ENV_EXEMPT = (".env.example", ".env.sample", ".env.template", ".env.dist", ".env.test")
 
 #: 这些文件名**本身不构成敏感**，要看内容里有没有凭据字段。
@@ -462,6 +471,10 @@ def _check_sensitive_files(ctx: "ProjectContext") -> CheckResult:
         if not _is_sensitive(rel):
             continue
         name = rel.rsplit("/", 1)[-1].lower()
+        if name.endswith(".pem"):
+            text = ctx.text(rel) or ""
+            if not _PEM_PRIVATE.search(text):
+                continue
         if name in _CONTENT_GATED_NAMES:
             text = ctx.text(rel) or ""
             if not _RC_CREDENTIAL.search(text):

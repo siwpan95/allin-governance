@@ -1,5 +1,28 @@
 # 变更记录
 
+## 2.5.12 — 2026-11-29
+
+### `repocheck`：单仓形态优先 + `.pem` 按内容判私钥
+
+三条「已有能力不够用」的实测缺口（登记在 `agent/REQUIREMENTS.md` 的 R1/R2/R4）：
+
+1. **单仓形态**（R2）：旧实现见子目录就发现「项目」，`repocheck agent --self` 把
+   `agent/agent`、`agent/tests` 当独立项目，报「无 .git / 无 README」——健康分 7.2。
+   现在：根有 `.git` 且**未声明 workspace** ⇒ 根就是一个项目，子目录不再当项目。
+   声明判定按主流口径（`pnpm-workspace.yaml` / `lerna.json` / `nx.json` / `rush.json` /
+   `go.work` / `package.json#workspaces` / `Cargo.toml [workspace]`），
+   `--profile monorepo` 仍走发现。实测 agent：项目数 3 → **1**，健康分 7.2 → **9.6**；
+   allin（monorepo profile）仍 3 个、发布区仍 78 个，均未回归。
+2. **`.pem` 内容门**（R1）：`.pem` 既装私钥也装公开证书。旧实现按后缀一刀切，
+   把 `digicert-root-g4.pem`（公共 CA 根证书）判 error。现按内容头判
+   `BEGIN … PRIVATE KEY`（RSA/EC/ENCRYPTED/OPENSSH 全覆盖），与主流密钥扫描器同口径；
+   `.key/.p12/.pfx/.jks/.keystore` 仍按后缀。
+3. **`materials build --check`**（R4）：重算一遍与盘上产物比内容（剔除 `generated_at`），
+   过期即 exit 1 并指名差异（`变更 1：docs/INDEX`）。判据是「重新生成 + diff」：
+   陈旧的生成物比没有生成物更危险，因为它看起来是最新的。
+
+测试：119 通过（新增 6 条锁测），2 条既有 `_repocheck/test_scanner.py` 失败与本轮无关。
+
 ## 2.5.11 — 2026-11-29
 
 ### `materials` 不再把符号链接别名算成第二份文档（728 → 367）

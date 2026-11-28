@@ -121,6 +121,47 @@ def build(root: Path) -> dict:
     }
 
 
+#: 比对时剔除的易变字段：它们是「什么时候生成的」，不是「内容是什么」。
+#: 判据只回答「重算一遍，内容变了吗」，所以不拿时间戳制造假漂移。
+_VOLATILE = ("generated_at",)
+
+
+def _comparable(data: dict) -> dict:
+    return {k: v for k, v in data.items() if k not in _VOLATILE}
+
+
+def check(root: Path, out: Path) -> tuple[bool, str]:
+    """重算一遍并与盘上产物比内容（R4：生成物新鲜度）。
+
+    「重新生成 + diff」是生成物的标准判据（参照 Go 的 `// Code generated` 与
+    CI 里的 `git diff --exit-code`）：**陈旧的生成物比没有生成物更危险**，
+    因为它看起来是最新的。
+    """
+    fresh = build(root)
+    if not Path(out).is_file():
+        return False, f"{out} 不存在（先跑 materials build）"
+    disk = json.loads(Path(out).read_text(encoding="utf-8"))
+    a, b = _comparable(fresh), _comparable(disk)
+    if a == b:
+        return True, f"materials 与重算一致（{fresh['count']} 条）"
+    diffs = []
+    if a.get("count") != b.get("count"):
+        diffs.append(f"count {b.get('count')} -> {a.get('count')}")
+    if a.get("registered") != b.get("registered"):
+        diffs.append(f"registered {b.get('registered')} -> {a.get('registered')}")
+    ai = {r["id"]: r for r in a.get("rows", [])}
+    bi = {r["id"]: r for r in b.get("rows", [])}
+    added, removed = sorted(set(ai) - set(bi)), sorted(set(bi) - set(ai))
+    changed = sorted(i for i in set(ai) & set(bi) if ai[i] != bi[i])
+    if added:
+        diffs.append(f"新增 {len(added)}：{added[0]}")
+    if removed:
+        diffs.append(f"消失 {len(removed)}：{removed[0]}")
+    if changed:
+        diffs.append(f"变更 {len(changed)}：{changed[0]}")
+    return False, "materials 已过期：" + "；".join(diffs or ["见内容差异"])
+
+
 def write(root: Path, out: Path) -> dict:
     data = build(root)
     out = Path(out)
@@ -138,11 +179,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", default=".", help="仓根（默认当前目录）")
     ap.add_argument("--out", default=None, help="build 的输出路径（默认 <root>/facts/materials.json）")
     ap.add_argument("--status", choices=["registered", "unregistered"], help="list 过滤")
+    ap.add_argument("--check", action="store_true",
+                    help="build 只校验：重算一遍与盘上产物比内容，过期即 exit 1（不写盘）")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
 
     if args.action == "build":
         out = Path(args.out) if args.out else root / "facts" / "materials.json"
+        if args.check:
+            ok, detail = check(root, out)
+            print(("materials-check: clean" if ok else "materials-check: STALE") + f"（{detail}）",
+                  file=sys.stdout if ok else sys.stderr)
+            return 0 if ok else 1
         data = write(root, out)
         print(f"materials -> {out}（{data['count']} 条，已登记 {data['registered']}）")
         return 0
