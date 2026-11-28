@@ -1,4 +1,24 @@
-## 2.5.10 — 2026-11-29
+# 变更记录
+
+## 2.5.10 — 2026-11-29（**未发布**）
+
+### 单消费者边界：装错地方从「静默判错树」变为 exit 2
+
+`allin-governance` 只服务 `allin` 一个仓（2026-11-29 用户定调）。此前包被装到别处时，
+`repo_root()` 从包位置向上找 `.git`，会命中隔壁仓并**正常地给出错误结论**——门禁不报错，
+只是判错了树。
+
+- 新增 `allin_governance/consumer.py`：`resolve_root()` 顺序为
+  `--root` → `ALLIN_ROOT` → cwd 上溯 → 所在 venv 上溯；一个都没有就抛 `ConsumerRootError`，
+  消息里写明「本包只服务 allin」与三种合法用法；
+- `_facts/cli.py` 的 `_repo_root()` 改用 `resolve_root()`，不再回落 `parents[2]`；
+- `govlib.repo_root()` 缺省起点从 `GOVERNANCE_DIR` 改为 `Path.cwd()`，找不到 `.git` 时
+  以 **exit 2**（用法错）而非 exit 3（环境坏）退出，消息点明单消费者边界；
+- 8 条锁测（`_toolkit/test_consumer.py`）：显式/环境变量/cwd/venv 四种解析、非仓根拒绝、
+  找不到不许猜、门禁缺省走 cwd。
+
+> 为什么不做「可移植」适配：单消费者的正确姿态是**拒绝错误环境**，不是让判据在任何环境都
+> 看起来能跑。可移植等于把错误用法合法化。
 
 ### 修 `_facts` 打包缺件：`build_licenses` 在消费仓直接崩
 `_facts` 是 allin `tools/facts` 的快照，但打包后丢了同目录的 `sha256util`，
@@ -10,8 +30,6 @@
   `ModuleNotFoundError` 变为 `licenses-sync: clean`。
 
 另：这篇修的是**包形态**才暴露的问题；仓内直跑一直正常，所以此前没被发现。
-
-# 变更记录
 
 ## 2.5.9 —— 2026-11-28
 

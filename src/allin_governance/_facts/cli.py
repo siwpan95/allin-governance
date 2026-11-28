@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -25,12 +26,24 @@ try:  # 包内形态（allin_governance._facts.*，`pip install allin-governance
     from .exit_codes import EXIT_OK, EXIT_BLOCKING, EXIT_USAGE, EXIT_ENV
 except ImportError:  # 仓内直跑形态（脚本目录即 sys.path[0]）
     from exit_codes import EXIT_OK, EXIT_BLOCKING, EXIT_USAGE, EXIT_ENV  # 单一事实源，勿重定义
+
+try:  # 包内形态：单消费者边界（只服务 allin）
+    from ..consumer import ConsumerRootError, resolve_root
+except ImportError:  # 仓内直跑形态：从包根导入
+    from allin_governance.consumer import ConsumerRootError, resolve_root  # type: ignore[no-redef]
 def _repo_root() -> Path:
-    """从脚本位置向上找仓根，不写死盘符（铁律 5 / g01-paths）。"""
-    for p in Path(__file__).resolve().parents:
-        if all((p / m).is_dir() for m in ("docs", "preset", "tools", "facts")):
-            return p
-    return Path(__file__).resolve().parents[2]
+    """消费仓根：只认 --root / ALLIN_ROOT / cwd / 所在 venv，**不猜包位置**。
+
+    2026-11-29：原实现从 `__file__` 向上找 docs/preset/tools/facts，提仓后永远找不到，
+    回落 `parents[2]`（= src/）→ `sha256util` 导入失败、facts 段 12 项门禁全红。
+    现在交给 `consumer.resolve_root`（顺序：`ALLIN_ROOT` → cwd 上溯 → 所在 venv），
+    解析不出来就 exit 2 并说明「本包只服务 allin」，而不是拿一个必然错误的位置继续跑。
+    """
+    try:
+        return resolve_root()
+    except ConsumerRootError as exc:
+        print(f"[ENV] {exc}", file=sys.stderr)
+        raise SystemExit(EXIT_USAGE) from None
 
 
 ROOT = _repo_root()

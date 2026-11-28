@@ -101,19 +101,24 @@ class GateError(RuntimeError):
 
 
 def repo_root(start: Path | None = None) -> Path:
-    """Return the work-tree root, discovered from this file's location.
+    """Return the work-tree root, discovered from *the caller's* location.
 
-    The default value is derived, never hard-coded: the gate ships inside the
-    repository, so walking up from ``governance/lib/`` finds the root on every
-    machine. Passing an explicit ``--root`` (used by the self-check) overrides it.
+    2026-11-29（单消费者边界）：缺省起点从 `GOVERNANCE_DIR` 改为 `Path.cwd()`。
+    旧写法在提仓后必然出错——包住在 `site-packages` 里，向上第一个 `.git` 可能是
+    **另一个仓**（实测：判 allin 时命中了 allin-governance 的 .git），于是门禁
+    「不报错地判错树」。cwd 是人的意图；包的位置只是环境的事实，不该被当成判据。
+
+    传 ``--root`` 仍然是首选（编排器统一注入）；找不到仓根时抛 GateError（exit 2），
+    绝不回落到包位置去猜。
     """
-    current = (start or GOVERNANCE_DIR).resolve()
+    current = (start or Path.cwd()).resolve()
     for candidate in (current, *current.parents):
         if (candidate / ".git").exists():
             return candidate
     raise GateError(
-        f"no git work tree above {current}; run the gate from inside the repository "
-        "or pass --root <work-tree>"
+        f"找不到仓根：{current} 及其祖先都没有 .git。\n"
+        "本套件只服务 allin 这一套体系（单消费者）：请 cd 到仓根再跑，或显式给 --root <仓根>。",
+        EXIT_USAGE,
     )
 
 
