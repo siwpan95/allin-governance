@@ -37,9 +37,15 @@ ROOT = _repo_root()
 # P3 L-4：sha256 摘要口径收敛到 tools/sha256util.py 单一实现。
 # tools/ 不在 facts CLI 的默认 sys.path，按脚本位置注入（与 netbox/dolt 的 runtime_defaults 同法）。
 _TOOLS = ROOT / "tools"
-if str(_TOOLS) not in sys.path:
-    sys.path.insert(0, str(_TOOLS))
-from sha256util import digest_obj  # noqa: E402
+# 包内形态下 ROOT 指向 site-packages/包内，找不到消费仓的 tools/；
+# 补上「当前工作目录的 tools」，否则 runtime_defaults 等模块导入失败（2026-11-29 实测）。
+for _cand in (_TOOLS, Path.cwd() / "tools"):
+    if _cand.is_dir() and str(_cand) not in sys.path:
+        sys.path.insert(0, str(_cand))
+try:  # 包内形态：随 _facts 一起分发（快照缺它会让 build_licenses 直接炸）
+    from .sha256util import digest_obj  # noqa: E402
+except ImportError:  # 仓内形态：tools/sha256util.py 在同级
+    from sha256util import digest_obj  # noqa: E402
 # 第二阶段（2026-11-11）：offline-check 的子进程自检超时收敛到单一事实源。
 import runtime_defaults as _rd  # noqa: E402
 HERE = Path(__file__).resolve().parent

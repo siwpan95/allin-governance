@@ -1,3 +1,16 @@
+## 2.5.10 — 2026-11-29
+
+### 修 `_facts` 打包缺件：`build_licenses` 在消费仓直接崩
+`_facts` 是 allin `tools/facts` 的快照，但打包后丢了同目录的 `sha256util`，
+且 `_repo_root()` 在包内形态下推不出消费仓 `tools/`，`runtime_defaults` 也导入失败：
+
+- `_facts/sha256util.py` 随包分发，`cli.py` 优先相对导入；
+- `_facts/cli.py` 的 `sys.path` 注入补上 `cwd/tools`（消费仓形态）；
+- 实测：`python -m allin_governance._facts.build_licenses --check` 从
+  `ModuleNotFoundError` 变为 `licenses-sync: clean`。
+
+另：这篇修的是**包形态**才暴露的问题；仓内直跑一直正常，所以此前没被发现。
+
 # 变更记录
 
 ## 2.5.9 —— 2026-11-28
