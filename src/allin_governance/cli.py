@@ -23,6 +23,7 @@ github.com/kynikos/repocheck），而它本来是本仓零依赖、30 条规则�
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -201,6 +202,53 @@ def _cmd_materials(argv: list[str]) -> int:
     """materials build|list —— 文档即物料：只建可判真字段。"""
     from ._toolkit import materials  # noqa: PLC0415
     return materials.main(argv)
+
+
+def _cmd_ledger(argv: list[str]) -> int:
+    """ledger draft —— 从各机日报聚合月账草稿（只出草稿，不改事实源）。"""
+    from ._ledger import draft, ledger_dates  # noqa: PLC0415
+    from . import __version__  # noqa: PLC0415
+
+    ap = argparse.ArgumentParser(prog="allin-governance ledger")
+    sub = ap.add_subparsers(dest="action", required=True)
+    d = sub.add_parser("draft")
+    d.add_argument("--month", required=True)
+    d.add_argument("--source", action="append", default=None,
+                   help="host=path；只允许一个（月账按机器归属，不跨机合并）")
+    d.add_argument("--tz", default="unknown")
+    d.add_argument("--clock-source", default="unknown")
+    d.add_argument("--ledger", type=Path, default=None)
+    d.add_argument("--out", type=Path, required=True)
+    d.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.source and len(args.source) > 1:
+        # 月账按机器归属：合并三机 = 抹掉归属，违反 allin 铁律 6
+        print("拒绝：一次只能生成一台机器的月账（--source 只接受一个）。"
+              "各机月账写自己那份，不做跨机合并。", file=sys.stderr)
+        return 2
+    item = (args.source or ["=".join([os.environ.get("COMPUTERNAME", "local"),
+                                      str(Path.home() / "WorkBuddy")])])[0]
+    if "=" in item:
+        host, path = item.split("=", 1)
+    else:
+        host, path = os.environ.get("COMPUTERNAME", "local"), item
+    data = draft(args.month, host, Path(path), args.out, tz=args.tz,
+                 clock_source=args.clock_source, ledger=args.ledger,
+                 version=__version__)
+    if args.json:
+        import json as _json
+        print(_json.dumps({k: v for k, v in data.items() if k != "days"},
+                          ensure_ascii=False, indent=2, default=str))
+    else:
+        print(f"ledger -> {args.out}")
+        print(f"  {data['host']}：{data['day_count']} 天"
+              f" / {data['entry_count']} 节 / 补记 {data['late_entries']}"
+              f" / 时钟可疑 {data['clock_suspects']}")
+        if data.get("ledger"):
+            print(f"  已入账 {len(data.get('covered', []))} 天，"
+                  f"未入账 {len(data.get('unbooked', []))} 天")
+    return 0
 
 
 def _cmd_venv(argv: list[str]) -> int:
@@ -609,6 +657,7 @@ SUBCOMMANDS: dict[str, tuple[str, object]] = {
     "deps": ("依赖体检：requirements 声明 · 解释器实装 · 仓内 import 三者对账", _cmd_deps),
     "venv": ("虚拟环境体检 / 修复 / 重建（check|repair|rebuild）", _cmd_venv),
     "materials": ("知识库物料主数据：docs → id/digest/status（build|list）", _cmd_materials),
+    "ledger": ("月账草稿：从各机 WorkBuddy 日报聚合（draft；只出草稿）", _cmd_ledger),
     "github": ("GitHub 建仓/推送/三端巡检（gitee 为权威）；github-sync 子命令走巡检器", _cmd_github),
     "gitee": ("Gitee 建仓/转公开/发发行版（权威端）；与 github 子命令配对成双核", _cmd_gitee),
     "publish": ("PyPI 发版链路：check/build/verify/upload/release —— 双产物是硬判据", _cmd_publish),
