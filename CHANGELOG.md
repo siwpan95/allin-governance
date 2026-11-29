@@ -1,5 +1,40 @@
 # 变更记录
 
+## 2.5.22 — 2026-11-29
+
+### R21 升级不再丢豁免账；R22 升级前能看清差异
+
+两条都是「外来源码长期维护」才会暴露的缺口（上一轮实战场记下的）。
+
+**R21：`init --force` 把 `credential-exemptions.tsv` 换回空模板。**
+那是使用者逐条查过上游、写了理由与到期日的账；一次「升级套装」就没了，再跑门禁又红回来。
+它位置在套装目录里，但内容是**仓的政策**，不是套装快照 —— 改成 `force=False`：
+首次生成、之后不覆盖，与 `baseline/*.txt`、`annotation-allowlist.txt` 同等待遇。
+
+**R22：`--dry-run` 只给文件名，升级前看不到内容。**
+升级骨架是常态动作，签名前看不到 diff 等于盲签。新增 `--diff`：
+
+```text
+$ allin-governance init . --force --dry-run --diff
+  新建 0；保留 48；覆盖 1
+    覆盖  tools/gate/governance/gates/g00_meta.py  (+0/-2)
+  差异（--diff）：
+    · tools/gate/governance/gates/g00_meta.py
+      --- a/tools/gate/governance/gates/g00_meta.py
+      +++ b/tools/gate/governance/gates/g00_meta.py
+      @@ -802,4 +802,2 @@
+      -
+      -# local edit, will be overwritten by upgrade
+```
+
+覆盖项的 `(+n/-m)` 摘要来自同一份 diff，不是另算一遍 —— 两处各算一次，迟早对不上。
+非文本文件退化为 `errors="replace"` 的行级 diff（本套件只发文本，够用）。
+
+新增 3 条测试；其中「豁免表存活」带对照组（同一次 `--force` 里套装本体**确实**被覆盖），
+否则这条测试会因为「什么都没做」而通过。
+
+134 测试通过（+3；另 2 条 `test_scanner` 失败是既有基线：裸 `import cli` 依赖从 `src/` 运行）。
+
 ## 2.5.21 — 2026-11-29
 
 ### g03 三条降噪 + 凭据路径豁免（三个 Gitee 公开仓实战场逼出来的）

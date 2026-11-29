@@ -51,8 +51,14 @@ docs 边界 / 机器事实」。这就是「最小可用治理」的真实边界
 `--force` 的意思是「升级套装」，不是「我同意你重写我的文档」。所以：
 
 * `tools/gate/governance/**` —— 套装本体，`--force` 才覆盖；
+* `tools/gate/governance/credential-exemptions.tsv` —— **仓的政策**（逐条写着理由与到期日），
+  首次生成、之后不覆盖。它是这条规则的例外：位置在套装目录里，但内容是使用者的账。
+  与 `baseline/*.txt`、`annotation-allowlist.txt` 同等对待；
 * `docs/**`、`README.md`、`LICENSE` —— **用户内容**，只在缺失时创建，永不被覆盖；
 * `.gitignore` / `package.json` —— 只做**追加/合并**，不动既有条目。
+
+升级前先看差异：`init . --force --dry-run --diff` —— 列出将被覆盖的文件与 unified diff。
+不看就 `--force`，等于对自己的仓盲签。
 """
 
 from __future__ import annotations
@@ -409,6 +415,25 @@ class Plan:
     overwritten: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     hashes: dict[str, str] = field(default_factory=dict)
+    #: `--diff` 时收集「将被覆盖」的逐文件 unified diff。
+    #: 升级骨架是常态动作，而此前 `--dry-run` 只给文件名——签名前看不到内容，
+    #: 等于让人盲签。与 `git diff --stat` + `git diff` 的关系同法：先摘要，再细节。
+    show_diff: bool = False
+    diffs: list[tuple[str, str, int, int]] = field(default_factory=list)  # (rel, 文本, +, -)
+
+    def _record_diff(self, relative: str, old: bytes, new: bytes) -> None:
+        import difflib
+
+        def text(data: bytes) -> list[str]:
+            return data.decode("utf-8", "replace").splitlines(keepends=True)
+
+        a, b = text(old), text(new)
+        hunks = list(difflib.unified_diff(a, b, n=0))
+        added = sum(1 for line in hunks if line.startswith("+") and not line.startswith("+++"))
+        removed = sum(1 for line in hunks if line.startswith("-") and not line.startswith("---"))
+        body = "".join(difflib.unified_diff(a, b, fromfile=f"a/{relative}",
+                                            tofile=f"b/{relative}", n=2))
+        self.diffs.append((relative, body, added, removed))
 
     def write(self, relative: str, text: str, *, force: bool) -> None:
         path = self.target / relative
@@ -417,6 +442,8 @@ class Plan:
             self.kept.append(relative)
             return
         payload = text.encode("utf-8")
+        if existed and self.show_diff:
+            self._record_diff(relative, path.read_bytes(), payload)
         if existed and path.read_bytes() == payload:
             # 内容一字不差就不写：`--force` 的语义是「升级」，不是「重写一遍」。
             # 没有这一条，二次 `init --force` 会刷掉全部 mtime 并在 git 里制造
@@ -443,6 +470,8 @@ class Plan:
             self.kept.append(relative)
             self.hashes[relative] = digest
             return
+        if existed and self.show_diff:
+            self._record_diff(relative, path.read_bytes(), source.read_bytes())
         if not self.dry_run:
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, path)
@@ -719,8 +748,9 @@ def _generation_stamp(manifest_path: Path, version: str) -> str:
 
 
 def build_plan(target: Path, *, force: bool, with_git: bool, license_id: str | None,
-               dry_run: bool = False, with_exceptions: bool = False) -> Plan:
-    plan = Plan(target=target, dry_run=dry_run)
+               dry_run: bool = False, with_exceptions: bool = False,
+               show_diff: bool = False) -> Plan:
+    plan = Plan(target=target, dry_run=dry_run, show_diff=show_diff)
     gate_ids: tuple[str, ...] = tuple(
         g for g in GATE_ORDER if with_exceptions or g not in OPTIONAL_GATES
     )
@@ -757,7 +787,12 @@ def build_plan(target: Path, *, force: bool, with_git: bool, license_id: str | N
     # 路径豁免表，空表即全部严格。判据在 g03 里（缺列/过期都会判红）。
     exemptions = suite / "credential-exemptions.tsv"
     if exemptions.is_file():
-        plan.copy(f"{root}/credential-exemptions.tsv", exemptions, force=force)
+        # `force=False` 是刻意的：这张表是**仓的政策**，不是套装快照。
+        # 里面每条豁免都是使用者逐条查过上游、写了理由与到期日的账；
+        # `--force` 的语义是「升级套装」，把它换回空模板等于**无声丢账**
+        # （实测：重铺后已填的三条豁免消失，再跑门禁又红回来）。
+        # 与 annotation-allowlist / baseline 同等待遇：首次生成，之后不覆盖。
+        plan.copy(f"{root}/credential-exemptions.tsv", exemptions, force=False)
     plan.write("workspace.json",
                json.dumps({"schema": "governance-workspace/v1", "projects": []},
                           ensure_ascii=False, indent=2) + chr(10),
@@ -949,6 +984,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--license", default="MIT-0", metavar="ID",
                         help="目标缺 LICENSE 时生成的许可证标识（默认 MIT-0；传 none 则不生成）")
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不落盘")
+    parser.add_argument("--diff", action="store_true",
+                        help="打印将被覆盖文件的内容差异（升级前先看清楚；与 --dry-run 合用最稳）")
     parser.add_argument("--brownfield", action="store_true",
                         help="接入**已有仓**：生成骨架后把当前存量写进基线，老债冻结、新债仍阻断"
                              "（凭据门禁例外：密钥只有轮换/移除，没有记入基线这种处置）")
@@ -967,18 +1004,28 @@ def main(argv: list[str] | None = None) -> int:
 
     plan = build_plan(target, force=args.force, with_git=not args.no_git,
                       license_id=license_id, dry_run=args.dry_run,
-                      with_exceptions=args.with_exceptions)
+                      with_exceptions=args.with_exceptions,
+                      show_diff=args.diff)
 
     print(f"allin-governance init -> {target}")
     if args.dry_run:
         print("  （--dry-run：只算不落盘，以下为计划）")
+    size = {rel: (added, removed) for rel, _text, added, removed in plan.diffs}
     print(f"  新建 {len(plan.created)}；保留 {len(plan.kept)}；覆盖 {len(plan.overwritten)}")
     for label, items in (("新建", plan.created), ("覆盖", plan.overwritten)):
         for item in items:
-            print(f"    {label}  {item}")
+            stat = size.get(item)
+            suffix = f"  (+{stat[0]}/-{stat[1]})" if stat else ""
+            print(f"    {label}  {item}{suffix}")
     if plan.kept:
         preview = ", ".join(plan.kept[:6]) + (" …" if len(plan.kept) > 6 else "")
         print(f"    保留  {preview}")
+    if plan.diffs:
+        print("  差异（--diff）：")
+        for rel, body, _a, _r in plan.diffs:
+            print(f"    · {rel}")
+            for line in body.splitlines():
+                print(f"      {line}")
     for note in plan.notes:
         print(f"  · {note}")
 
