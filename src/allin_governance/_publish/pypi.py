@@ -81,9 +81,10 @@ def _have(module: str, python: str | None = None) -> bool:
 
 
 def _twine_python() -> str:
-    """twine 不一定装在建包解释器里（本机在 E:/Python314）。单独探测。"""
+    """twine 不一定装在建包解释器里（本机另有一份 Python 3.14）。单独探测。"""
     for cand in (_py(), os.environ.get("TWINE_PY", ""),
-                 r"E:\Python314\python.exe", "python3", "python"):
+                 r"E:\Python314\python.exe",  # gov-paths: allow（历史发布机路径；TWINE_PY 优先）
+                 "python3", "python"):
         if cand and _have("twine", cand):
             return cand
     return ""

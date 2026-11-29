@@ -168,7 +168,7 @@ def selfcheck() -> int:
                       "def load(path: Path) -> object:\n"
                       "    return json.loads(path.read_text(encoding='utf-8'))\n"
                       "def note() -> str:\n"
-                      "    return r'sample C:\\temp\\draft'\n")
+                      "    return r'sample C:\\temp\\draft'\n")  # gov-paths: allow（自检夹具：raw 字面量须原样进 sandbox）
         report = scan(sandbox.path)
         check.quiet("utf-8 and raw literals", bool(report.findings))
 
