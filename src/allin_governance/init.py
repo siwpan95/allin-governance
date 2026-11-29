@@ -749,7 +749,7 @@ def _generation_stamp(manifest_path: Path, version: str) -> str:
 
 def build_plan(target: Path, *, force: bool, with_git: bool, license_id: str | None,
                dry_run: bool = False, with_exceptions: bool = False,
-               show_diff: bool = False) -> Plan:
+               show_diff: bool = False, reset_exemptions: bool = False) -> Plan:
     plan = Plan(target=target, dry_run=dry_run, show_diff=show_diff)
     gate_ids: tuple[str, ...] = tuple(
         g for g in GATE_ORDER if with_exceptions or g not in OPTIONAL_GATES
@@ -792,7 +792,11 @@ def build_plan(target: Path, *, force: bool, with_git: bool, license_id: str | N
         # `--force` 的语义是「升级套装」，把它换回空模板等于**无声丢账**
         # （实测：重铺后已填的三条豁免消失，再跑门禁又红回来）。
         # 与 annotation-allowlist / baseline 同等待遇：首次生成，之后不覆盖。
-        plan.copy(f"{root}/credential-exemptions.tsv", exemptions, force=False)
+        plan.copy(f"{root}/credential-exemptions.tsv", exemptions, force=reset_exemptions)
+        if reset_exemptions:
+            plan.notes.append(
+                "已重置凭据豁免表（--reset-exemptions）："
+                f"{root}/credential-exemptions.tsv 换回空模板，旧条目不再生效")
     plan.write("workspace.json",
                json.dumps({"schema": "governance-workspace/v1", "projects": []},
                           ensure_ascii=False, indent=2) + chr(10),
@@ -986,6 +990,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不落盘")
     parser.add_argument("--diff", action="store_true",
                         help="打印将被覆盖文件的内容差异（升级前先看清楚；与 --dry-run 合用最稳）")
+    parser.add_argument("--reset-exemptions", action="store_true",
+                        help="用空模板重置凭据豁免表（它是唯一的例外：--force 也不覆盖它）")
     parser.add_argument("--brownfield", action="store_true",
                         help="接入**已有仓**：生成骨架后把当前存量写进基线，老债冻结、新债仍阻断"
                              "（凭据门禁例外：密钥只有轮换/移除，没有记入基线这种处置）")
@@ -1005,7 +1011,8 @@ def main(argv: list[str] | None = None) -> int:
     plan = build_plan(target, force=args.force, with_git=not args.no_git,
                       license_id=license_id, dry_run=args.dry_run,
                       with_exceptions=args.with_exceptions,
-                      show_diff=args.diff)
+                      show_diff=args.diff,
+                      reset_exemptions=args.reset_exemptions)
 
     print(f"allin-governance init -> {target}")
     if args.dry_run:

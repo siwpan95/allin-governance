@@ -55,3 +55,22 @@ def test_new_files_have_no_diff(tmp_path):
     plan.write("fresh.txt", "hello\n", force=False)
     assert plan.created == ["fresh.txt"]
     assert plan.diffs == []
+
+def test_reset_exemptions_is_the_only_way_to_revert(tmp_path):
+    """不覆盖是默认；重置必须显式说出来。
+
+    给出路而不是堵死：使用者误填了想重来，删文件也可以，但那是个隐式动作，
+    没有任何输出告诉他「这一下把账清了」。开关的价值在于**它会说出来**。
+    """
+    target = tmp_path / "repo"
+    target.mkdir()
+    table = target / "tools" / "gate" / "governance" / "credential-exemptions.tsv"
+    table.parent.mkdir(parents=True)
+    table.write_text("# path" + chr(9) + "reason" + chr(9) + "expires" + chr(10)
+                     + "tests/**" + chr(9) + "上游证书" + chr(9) + "2027-11-29" + chr(10), encoding="utf-8")
+
+    plan = init.build_plan(target, force=True, with_git=False, license_id=None,
+                           reset_exemptions=True)
+    assert "tools/gate/governance/credential-exemptions.tsv" not in plan.kept
+    assert "tests/**" not in table.read_text(encoding="utf-8")
+    assert any("已重置凭据豁免表" in note for note in plan.notes)

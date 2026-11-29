@@ -1,5 +1,22 @@
 # 变更记录
 
+## 2.5.23 — 2026-11-29
+
+### `--reset-exemptions`：重置豁免表必须是显式动作
+
+2.5.22 让 `--force` 不再覆盖 `credential-exemptions.tsv`，但没说「想重来怎么办」。
+删文件也能达到目的，可那是个**隐式**动作：没有任何输出告诉使用者「这一下把账清了」。
+
+新增 `--reset-exemptions`（唯一的例外开关）：
+
+```text
+$ allin-governance init . --force --reset-exemptions
+  · 已重置凭据豁免表（--reset-exemptions）：tools/gate/governance/credential-exemptions.tsv
+    换回空模板，旧条目不再生效
+```
+
+135 测试通过（+1）。
+
 ## 2.5.22 — 2026-11-29
 
 ### R21 升级不再丢豁免账；R22 升级前能看清差异
