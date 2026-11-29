@@ -874,6 +874,35 @@ def _package_version() -> str:
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
+def _seed_baselines(target: Path) -> list[tuple[str, int, str]]:
+    """把目标仓当前的存量写进每道门禁的基线（brownfield 接入）。
+
+    与 golangci-lint 的 ``--new-from-rev`` 同法：**老债冻结、新债阻断**。
+    一次性要求陌生仓全绿，只会训练人「忽略红」。
+
+    凭据门禁**不冻结**：密钥只有「轮换 / 移除」两种处置，没有「记进基线」这种。
+    """
+    import subprocess
+
+    rows: list[tuple[str, int, str]] = []
+    gates_dir = target / SUITE_RELATIVE / "gates"
+    for gate in sorted(gates_dir.glob("g*.py")):
+        if "credential" in gate.stem:
+            rows.append((gate.stem, -1, "跳过：密钥必须逐条人审，不冻结"))
+            continue
+        proc = subprocess.run(
+            [sys.executable, str(gate), "--write-baseline", "--quiet"],
+            cwd=str(target), capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        tail = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+        rows.append((gate.stem, proc.returncode, tail[-1][:90] if tail else ""))
+    if (target / ".git").is_dir():
+        subprocess.run(["git", "-C", str(target), "add", "-A",
+                        str(SUITE_RELATIVE / "baseline")], capture_output=True)
+    return rows
+
+
 def main(argv: list[str] | None = None) -> int:
     # 直接调用本模块（测试、或 `python -m allin_governance.init`）时没有经过
     # `cli.main`，这里要自己兜一次编码 —— 本函数每一行都在打中文。
@@ -896,6 +925,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--license", default="MIT-0", metavar="ID",
                         help="目标缺 LICENSE 时生成的许可证标识（默认 MIT-0；传 none 则不生成）")
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不落盘")
+    parser.add_argument("--brownfield", action="store_true",
+                        help="接入**已有仓**：生成骨架后把当前存量写进基线，老债冻结、新债仍阻断"
+                             "（凭据门禁例外：密钥只有轮换/移除，没有记入基线这种处置）")
     parser.add_argument("--with-exceptions", action="store_true",
                         help="额外带上 g18-exceptions 与例外台账模板（**需要 PyYAML**）")
     args = parser.parse_args(argv)
@@ -925,6 +957,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"    保留  {preview}")
     for note in plan.notes:
         print(f"  · {note}")
+
+    if args.brownfield and not args.dry_run:
+        print("\n--brownfield：把当前存量写进基线（老债冻结，新债仍阻断）")
+        for name, rc, detail in _seed_baselines(target):
+            mark = "skip" if rc < 0 else ("ok" if rc == 0 else f"exit {rc}")
+            print(f"  {name:<22}{mark:<9}{detail}")
 
     print("\n下一步：")
     print(f"  cd {target}")

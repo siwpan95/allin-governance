@@ -80,7 +80,8 @@ _HEX_RUN = re.compile(r"(?<![0-9a-fA-F:/@])[0-9a-fA-F]{30,}(?![0-9a-fA-F:/@])")
 #: 同一 30+ hex 在同一文件里出现这么多次 ⇒ 是**标识符**，不是凭据。
 #: 依据：凭据只会出现一次（用一次就够），而 DOM id / JS 变量名会反复引用。
 #: 2026-11-29 清洁室实测：`广东疫情地图.html` 的 echarts 容器 id
-#: `1801377264ed4b38ac0ee0dd08a53e9b` 出现 10 次，被 hex-secret 规则整片判红。
+#: `1801377264ed4b38…`（32 位 hex）出现 10 次，被 hex-secret 规则整片判红。
+#: 这里刻意截断：整串写进注释，本门禁拷进目标仓后会**判它自己**。
 _HEX_IDENTIFIER_REPEATS = 3
 
 #: A value that is a documented sample rather than a secret.
