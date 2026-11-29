@@ -599,11 +599,13 @@ def _merge_package_json(target: Path, plan: Plan, *, force: bool) -> None:
     """把 `check:governance` 挂进 npm scripts，保留其余字段。"""
     path = target / "package.json"
     script = "node tools/gate/governance/run.ts --no-profile"
+    projects_script = "python tools/gate/governance/projects.py check"
     if not path.exists():
         payload = {
             "name": target.name.lower().replace(" ", "-") or "governance",
             "private": True,
-            "scripts": {"check:governance": script},
+            "scripts": {"check:governance": script, "check:projects": projects_script,
+                        "check": "npm run check:governance && npm run check:projects"},
         }
         plan.write("package.json", json.dumps(payload, ensure_ascii=False, indent=2) + "\n", force=False)
         return
@@ -620,15 +622,24 @@ def _merge_package_json(target: Path, plan: Plan, *, force: bool) -> None:
         plan.notes.append("package.json 的 scripts 不是对象，已跳过命令挂载")
         return
     current = scripts.get("check:governance")
-    if current == script:
+    changed = False
+    if current != script:
+        if current is not None and not force:
+            # 已有自定义命令：不动它，但缺的登记脚本仍要补（否则工作区永远看不见成员仓）。
+            plan.notes.append(
+                f"package.json 已有 check:governance（值为 {current!r}），未覆盖；确需替换请加 --force"
+            )
+        else:
+            scripts["check:governance"] = script
+            changed = True
+    for key, value in (("check:projects", projects_script),
+                       ("check", "npm run check:governance && npm run check:projects")):
+        if key not in scripts:
+            scripts[key] = value
+            changed = True
+    if not changed:
         plan.kept.append("package.json")
         return
-    if current is not None and not force:
-        plan.notes.append(
-            f"package.json 已有 check:governance（值为 {current!r}），未覆盖；确需替换请加 --force"
-        )
-        return
-    scripts["check:governance"] = script
     plan.write("package.json", json.dumps(payload, ensure_ascii=False, indent=2) + "\n", force=True)
 
 
@@ -738,6 +749,13 @@ def build_plan(target: Path, *, force: bool, with_git: bool, license_id: str | N
     runtime_dir = suite / "runtime"
     for module in sorted(runtime_dir.glob("*.py")):
         plan.copy(f"{root}/runtime/{module.name}", module, force=force)
+    # 工作区成员登记：`init` 只能管一个仓，多仓并排时需要一份清单声明「谁被治理」。
+    # 与 pnpm-workspace / Cargo members / Nx workspace.json 同法，stdlib-only。
+    plan.copy(f"{root}/projects.py", suite / "projects.py", force=force)
+    plan.write("workspace.json",
+               json.dumps({"schema": "governance-workspace/v1", "projects": []},
+                          ensure_ascii=False, indent=2) + chr(10),
+               force=False)
     for gate_id in gate_ids:
         name = _gate_script_name(gate_id)
         plan.copy(f"{root}/gates/{name}", suite / "gates" / name, force=force)

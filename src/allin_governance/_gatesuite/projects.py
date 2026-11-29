@@ -1,0 +1,162 @@
+"""工作区成员登记：把「哪些目录是被治理的项目」写成一份可判的清单。
+
+为什么需要它：`init` 能在**单个仓**里生成门禁，但一个工作区里往往并排放着多个仓。
+此前没有任何地方声明「这些仓归本工作区管」——门禁扫不到它们，等于没管。
+
+口径对齐业界（不是自创）：
+
+* pnpm 的 ``pnpm-workspace.yaml`` 的 ``packages``、Cargo 的 ``[workspace] members``、
+  ``go.work`` 的 ``use``、repo 工具的 ``manifest.xml`` —— 都是**一份清单 + 成员路径**；
+* Nx 直接用 ``workspace.json`` 的 ``projects`` 映射 —— 所以这里用 JSON，零第三方解析依赖；
+* 「目录里有仓但没登记」是**可判错误**，不是提示：未声明的成员不会被任何判据看见，
+  静默跳过比报错更危险。
+
+本文件是 stdlib-only，可被 `init` 拷进目标仓后独立运行：
+
+    python tools/gate/governance/projects.py check
+    python tools/gate/governance/projects.py add repos/x --name x
+    python tools/gate/governance/projects.py list
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+SCHEMA = "governance-workspace/v1"
+MANIFEST = "workspace.json"
+#: 约定俗成的成员根目录（与业界同名的几类）；扫描只到这里为止，不递归。
+CANDIDATE_ROOTS = ("repos", "projects", "apps", "packages", "services")
+
+
+def manifest_path(root: Path) -> Path:
+    return root / MANIFEST
+
+
+def load(root: Path) -> dict:
+    path = manifest_path(root)
+    if not path.is_file():
+        return {"schema": SCHEMA, "projects": []}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{MANIFEST} 顶层不是对象")
+    data.setdefault("schema", SCHEMA)
+    data.setdefault("projects", [])
+    return data
+
+
+def save(root: Path, data: dict) -> Path:
+    data["projects"] = sorted(data["projects"], key=lambda p: str(p.get("path", "")))
+    path = manifest_path(root)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def _discover(root: Path) -> list[Path]:
+    """候选根目录下「看起来是一个仓」的子目录（有 .git 或 .hg）。"""
+    found: list[Path] = []
+    for base in CANDIDATE_ROOTS:
+        parent = root / base
+        if not parent.is_dir():
+            continue
+        for child in sorted(parent.iterdir()):
+            if child.is_dir() and ((child / ".git").exists() or (child / ".hg").exists()):
+                found.append(child.relative_to(root))
+    return found
+
+
+def check(root: Path) -> list[str]:
+    """返回问题列表；空列表即通过。"""
+    problems: list[str] = []
+    if not manifest_path(root).is_file():
+        return [f"缺少 {MANIFEST}：工作区没有任何成员声明（先跑 projects add）"]
+    data = load(root)
+    projects = data.get("projects") or []
+    if not isinstance(projects, list):
+        return [f"{MANIFEST} 的 projects 不是数组"]
+    declared: set[str] = set()
+    seen: set[str] = set()
+    for item in projects:
+        if not isinstance(item, dict):
+            problems.append(f"projects 里有非对象条目：{item!r}")
+            continue
+        rel = str(item.get("path", "")).replace("\\", "/").strip("/")
+        name = str(item.get("name", "")).strip()
+        if not rel:
+            problems.append("有条目缺 path")
+            continue
+        if name in seen:
+            problems.append(f"成员名重复：{name}")
+        seen.add(name)
+        declared.add(rel)
+        target = root / rel
+        if not target.is_dir():
+            problems.append(f"登记了但目录不存在：{rel}")
+            continue
+        if not ((target / ".git").exists() or (target / ".hg").exists()):
+            problems.append(f"登记了但不是仓：{rel}（无 .git/.hg）")
+    for found in _discover(root):
+        rel = found.as_posix()
+        if rel not in declared:
+            problems.append(f"有仓但未登记：{rel}（它不会被任何判据看见）")
+    return problems
+
+
+def add(root: Path, target: Path, name: str = "") -> dict:
+    rel = target.resolve().relative_to(root.resolve()).as_posix()
+    data = load(root)
+    for item in data["projects"]:
+        if str(item.get("path", "")).replace("\\", "/").strip("/") == rel:
+            return item
+    entry = {"name": name or Path(rel).name, "path": rel}
+    data["projects"].append(entry)
+    save(root, data)
+    return entry
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="projects", description="工作区成员登记（谁被治理）")
+    ap.add_argument("action", nargs="?", default="check", choices=["check", "list", "add"])
+    ap.add_argument("path", nargs="?", help="add 时的目标目录")
+    ap.add_argument("--name", default="")
+    ap.add_argument("--root", default=".", help="工作区根（默认当前目录）")
+    args = ap.parse_args(argv)
+    root = Path(args.root).resolve()
+
+    if args.action == "list":
+        data = load(root)
+        if not data["projects"]:
+            print(f"{MANIFEST}：无成员")
+            return 0
+        print(f"{'name':<20}{'path':<40}存在")
+        for item in data["projects"]:
+            target = root / str(item.get("path", ""))
+            print(f"{str(item.get('name', '')):<20}{str(item.get('path', '')):<40}"
+                  f"{'是' if target.is_dir() else '**否**'}")
+        return 0
+
+    if args.action == "add":
+        if not args.path:
+            print("USAGE ERROR: add 需要目标目录", file=sys.stderr)
+            return 2
+        entry = add(root, Path(args.path), args.name)
+        print(f"registered: {entry['name']} -> {entry['path']}")
+        return 0
+
+    problems = check(root)
+    if not problems:
+        n = len(load(root)["projects"])
+        if n == 0 and (root / ".git").exists():
+            print("projects: clean（单仓模式：没有成员仓，本仓由自身门禁管）")
+        else:
+            print(f"projects: clean（{n} 个成员）")
+        return 0
+    print("projects: 未通过", file=sys.stderr)
+    for p in problems:
+        print(f"  - {p}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":  # pragma: no cover - 脚本形态
+    raise SystemExit(main())

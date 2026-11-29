@@ -1,5 +1,31 @@
 # 变更记录
 
+## 2.5.16 — 2026-11-29
+
+### 工作区成员登记：让并排的仓被看见（R11）
+
+`init` 能管一个仓，但工作区里并排放着多个仓时，**没有任何地方声明「谁归它管」**——
+门禁扫不到它们，等于没管。
+
+- 新增 `workspace.json`（`{"schema":"governance-workspace/v1","projects":[...]}`）：
+  与 pnpm `pnpm-workspace.yaml`、Cargo `[workspace] members`、Nx `workspace.json` 同法，
+  一份清单 + 成员路径；用 JSON 是为了零第三方解析依赖；
+- 新增 `projects.py`（随骨架分发，stdlib-only）：`add` / `list` / `check`；
+- `check` 把「目录里有仓但没登记」判成**错误**而不是提示——未声明的成员不会被任何判据看见，
+  静默跳过比如实报错更危险；
+- `npm run check` 现在是 `check:governance && check:projects`。
+
+实测（清洁室工作区）：未登记时 exit 1 并逐条列出 `repos/pygeo2`、`repos/pygeo-tutorial`；
+登记后 `projects: clean（2 个成员）`，`npm run check` 全绿。空仓 init 走「单仓模式」提示。
+
+### remediation 说人话（R12）
+g03 / g05 的提示里去掉了 `~/.dsvault`、`facts/machine/<id>`、`boundary`、`B/B'` 这类内部术语，
+改成「删掉旧值 / `git rm --cached` / 移到专门的 facts 目录」这种可直接执行的说法。
+
+### 又一次「门禁判自己」
+`_HEX_RUN` 的字符类里含 `F:/`，被 g01 当成盘符；带进目标仓后立刻红。已加行内标记。
+同类问题这是第二次——**门禁源码本身也在被扫范围内**。
+
 ## 2.5.15 — 2026-11-29
 
 ### `init --brownfield`：接入已有仓时冻结存量（R10）

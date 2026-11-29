@@ -75,7 +75,7 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 #: 裸 hex 串（与 PATTERNS 里的 hex-secret 同形），供「同文件重复」判据预统计。
-_HEX_RUN = re.compile(r"(?<![0-9a-fA-F:/@])[0-9a-fA-F]{30,}(?![0-9a-fA-F:/@])")
+_HEX_RUN = re.compile(r"(?<![0-9a-fA-F:/@])[0-9a-fA-F]{30,}(?![0-9a-fA-F:/@])")  # gov-paths: allow —— 字符类里的 F:/ 被 g01 误判为盘符，非真路径
 
 #: 同一 30+ hex 在同一文件里出现这么多次 ⇒ 是**标识符**，不是凭据。
 #: 依据：凭据只会出现一次（用一次就够），而 DOM id / JS 变量名会反复引用。
