@@ -26,11 +26,14 @@ Exit codes follow the governance vocabulary: 0 clean, 1 blocking finding,
 from __future__ import annotations
 
 import argparse
+import datetime
+import fnmatch
 import math
 import base64
 import os
 import re
 import subprocess
+from urllib.parse import unquote
 import sys
 from collections import Counter
 from pathlib import Path
@@ -78,6 +81,55 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 #: 裸 hex 串（与 PATTERNS 里的 hex-secret 同形），供「同文件重复」判据预统计。
 _HEX_RUN = re.compile(r"(?<![0-9a-fA-F:/@])[0-9a-fA-F]{30,}(?![0-9a-fA-F:/@])")  # gov-paths: allow —— 字符类里的 F:/ 被 g01 误判为盘符，非真路径
 
+#: 凭据路径豁免表（可选）。**表头三列，制表符分隔**：path(glob) / reason / expires。
+#:
+#: 为什么需要它：外来源码里常有**非生产**的凭据材料——测试自签证书、示例私钥、
+#: 文档用样例。它们是上游作者有意提交的，判据抓得对（确实有 PEM 私钥入库），
+#: 但要求使用者改上游代码逐行加注解，等于让他放弃治理。
+#: 业界同法：gitleaks 的 allowlist.paths、trufflehog 的 exclude-paths。
+#:
+#: 纪律（防"沉默豁免"）：理由与到期日必填，缺一列或已过期 ⇒ **判红**；
+#: 每条豁免都计数可见（`exempted: credential exemption (path): <glob>`）。
+EXEMPTIONS_FILE = "credential-exemptions.tsv"
+
+
+def credential_exemptions(root: Path) -> tuple[list[tuple[str, str]], list[tuple[str, int, str]]]:
+    """读豁免表。返回 ([(glob, reason)], [(rel, lineno, problem)])。
+
+    坏条目**不吞掉**：拿回第三项，由调用方判红。空表（只有注释）= 无豁免，正常。
+    """
+    # 只认**被治理仓**里的那份（init 铺在 tools/gate/governance/）。
+    # 刻意不回落脚本旁边：豁免是「这个仓的政策」，不是「这个工具的默认值」。
+    # 回落还会让自检沙箱读到宿主仓的真实配置——实测导致
+    # 「clean 输入被报 false positive」，那种红查起来极费劲。
+    path = root / "tools" / "gate" / "governance" / EXEMPTIONS_FILE
+    if not path.is_file():
+        return [], []
+    good: list[tuple[str, str]] = []
+    bad: list[tuple[str, int, str]] = []
+    today = datetime.date.today()
+    for number, line in enumerate(govlib.read_text(path).splitlines(), start=1):
+        stripped = line.strip().lstrip(chr(0xFEFF))
+        if not stripped or stripped.startswith("#"):
+            continue
+        cells = [cell.strip() for cell in line.split("	")]
+        if len(cells) != 3 or not all(cells):
+            bad.append((EXEMPTIONS_FILE, number, "需要三列：path<TAB>reason<TAB>expires"))
+            continue
+        glob, reason, expires = cells
+        try:
+            deadline = datetime.date.fromisoformat(expires)
+        except ValueError:
+            bad.append((EXEMPTIONS_FILE, number, f"到期日不是 YYYY-MM-DD：{expires!r}"))
+            continue
+        if deadline < today:
+            bad.append((EXEMPTIONS_FILE, number,
+                        f"豁免已于 {expires} 到期——续期或删除这条，不要留着过期账单"))
+            continue
+        good.append((glob, reason))
+    return good, bad
+
+
 #: 同一 30+ hex 在同一文件里出现这么多次 ⇒ 是**标识符**，不是凭据。
 #: 依据：凭据只会出现一次（用一次就够），而 DOM id / JS 变量名会反复引用。
 #: 2026-11-29 清洁室实测：`广东疫情地图.html` 的 echarts 容器 id
@@ -118,6 +170,28 @@ SAMPLE_MARKERS = ("test", "example", "dummy", "fake", "sample", "mock", "synthet
 #: the full pattern set where the Gitee-PAT threat actually lives.
 MACHINE_PATTERNS = tuple((cat, pat) for cat, pat in PATTERNS if cat != "hex-secret")
 
+#: 文档类路径：这里的裸 hex 通常是 ETag / 校验和 / 提交号，不是凭据。
+_DOC_SUFFIX = (".md", ".markdown", ".rst", ".txt", ".adoc")
+
+
+_BARE_HEX_REST = re.compile(r"[\s\"'`,;()\[\]{}]*")
+
+
+def _is_bare_hex_line(line: str, value: str) -> bool:
+    """整行除这个 hex 外只剩引号/空白/标点 ⇒ 它是「裸密钥」，不是嵌入的摘要值。
+
+    这条把「一行就是一个 token」与「键值对/函数调用里的摘要值」分开：
+    前者是凭据的典型落地形态，后者多是 ETag / 校验和 / 分片 ID。
+    """
+    rest = line.replace(value, "", 1)
+    return _BARE_HEX_REST.fullmatch(rest) is not None
+
+
+def _is_doc_path(path: str) -> bool:
+    low = path.lower().replace("\\", "/")
+    return low.startswith("docs/") or "/docs/" in low or low.endswith(_DOC_SUFFIX)
+
+
 #: Reading the value from the environment is configuration, not a committed secret.
 ENV_REFERENCES = ("process.env", "import.meta.env", "os.environ", "os.getenv", "getenv(", "deno.env",
                   "env::var", "$env:")
@@ -132,6 +206,26 @@ ENV_REFERENCE_VALUE = re.compile(
 
 #: A userinfo pair that is obviously a documentation placeholder.
 SAMPLE_USERINFO = ("user:password", "user:pass", "username:password", "user:secret", "admin:admin")
+
+#: 文档与测试里最常见的「字典词凭据对」：user/foo + pass/password/secret。
+#: 精确匹配（上面那 5 条）挡不住 `user:pass%20pass`、`user:pass%23pass` 这类带编码的变体；
+#: 2026-11-29 实测 requests 的 `tests/test_utils.py` 就是被这三行卡住的——它们是
+#: 「URL 里带 userinfo 怎么解析」的测试样例，不是凭据。
+_SAMPLE_USERS = frozenset({"user", "username", "foo", "bar", "test", "admin", "demo", "name"})
+_SAMPLE_WORDS = frozenset({"pass", "password", "passwd", "pwd", "secret", "xxx",
+                           "test", "demo", "example"})
+#: `{ENCODED_USER}` 这类 f-string 占位符：运行时才填值，源码里没有秘密。
+_BRACE_PLACEHOLDER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
+
+
+def _wordy_userinfo(user: str, password: str) -> bool:
+    """字典词组成的 userinfo（`user:pass%20pass`）或纯占位符 ⇒ 样例，不是凭据。"""
+    if _BRACE_PLACEHOLDER.fullmatch(user) and (not password
+                                               or _BRACE_PLACEHOLDER.fullmatch(password)):
+        return True
+    words = [w for w in re.split(r"[^a-z0-9]+", unquote(password).lower()) if w]
+    return (user.lower() in _SAMPLE_USERS and bool(words)
+            and all(w in _SAMPLE_WORDS for w in words))
 
 #: Same-line opt-out, used by fixture files that must contain a sample token.
 ANNOTATION = "gov-credentials: allow"
@@ -368,6 +462,9 @@ def url_is_sample(match: str, line: str) -> bool:
     userinfo = match.split("://", 1)[-1].split("@", 1)[0].lower()
     if userinfo in SAMPLE_USERINFO:
         return True
+    user, _sep, password = userinfo.partition(":")
+    if _wordy_userinfo(user, password):
+        return True
     # A password slot that expands from the environment (``${TOKEN}``, ``$TOKEN``,
     # ``%TOKEN%``, ``{{ token }}``, ``<token>``) is configuration, not a committed
     # secret -- the same allowance the assignment patterns already give.
@@ -425,7 +522,11 @@ def annotation_allowlist(root: Path, extra: set[str] | None = None) -> frozenset
 def scan(root: Path, *, include_docs: bool = True,
          machine_roots: list[tuple[Path, int]] | None = None,
          annotation_paths: set[str] | None = None) -> Report:
-    """Judge tracked content, `.git/config`, and machine-local plaintext files."""
+    """判三面：被跟踪内容（阻断）、`.git/config`（阻断）、机器本地明文（**仅告警**）。
+
+    第三面只出 warn：它判「这台机器上有没有裸露的密钥」，与「这个仓守不守纪律」是两件事。
+    闸门设在仓上，机器卫生用 `secrets-scan` 显式跑（见下方第三面注释）。
+    """
     report = Report(title=TITLE)
     config_path = root / ".git" / "config"
     if config_path.is_file():
@@ -455,12 +556,21 @@ def scan(root: Path, *, include_docs: bool = True,
     repeated_hex = {p: frozenset(v for v, c in cnt.items() if c >= _HEX_IDENTIFIER_REPEATS)
                     for p, cnt in hex_seen.items()}
     allowed_annotation = annotation_allowlist(root, annotation_paths)
+    exemption_globs, exemption_problems = credential_exemptions(root)
+    for rel, number, problem in exemption_problems:
+        report.block("credential-exemption-invalid", rel, number, problem)
     for path, number, line in candidates:
         # P0-2（2026-11-08）：样例后缀不再整文件豁免。占位符由
         # value_is_sample / looks_secret 按内容放行；真实令牌形状即使藏在
         # .env.example 里也必须报红（见 selfcheck 的对应回归用例）。
         if ANNOTATION in line and path in allowed_annotation:
             report.exempt("inline annotation (allowlisted fixture file)")
+            continue
+        matched_exemption = next((g for g, _reason in exemption_globs
+                                  if fnmatch.fnmatch(path, g)), None)
+        if matched_exemption is not None:
+            reason = next(r for g, r in exemption_globs if g == matched_exemption)
+            report.exempt(f"credential exemption (path): {matched_exemption} — {reason}")
             continue
         # 未登记文件里的注解不构成豁免（F-01）：照常走下面的形状判定。
         # 注解本身只是被扫描内容的一部分，不能由提交者自行声明豁免权。
@@ -490,6 +600,18 @@ def scan(root: Path, *, include_docs: bool = True,
                         value, line, match.start(), repeated_hex.get(path, frozenset())):
                     report.exempt("hex run is a digest or low-entropy, not a token")
                     continue
+                if category == "hex-secret" and CREDENTIAL_CONTEXT.search(line) is None                         and not _is_bare_hex_line(line, value):
+                    # 一行里只有这个 hex → 是「裸密钥」形态，照常阻断。
+                    # 行内还有别的结构（键值对 / 函数调用 / 表格）→ 只告警。
+                    #
+                    # 2026-11-29 外来源码实测（两个仓，两类误报）：
+                    #   requests `docs/user/quickstart.rst`：`'etag': "e1ca…693f"` 是响应头示例；
+                    #   aliyun `tests/test_mock_multipart.py`：`PartInfo(2, 'AF94…063B')` 是分片 ETag。
+                    # 32 位裸 hex 与 MD5/ETag 在字符串层面不可区分；把它当阻断，等于让
+                    # 「文档里贴了个 ETag」挡住整个仓。40/64 位早已按上下文判，30–39 位对齐。
+                    report.warn("hex-secret-no-context", path, number, line)
+                    matched = True
+                    break
             matched = True
             report.block(category, path, number, line)
             break
@@ -509,10 +631,21 @@ def scan(root: Path, *, include_docs: bool = True,
     if exposed:
         report.note(f"base64: decoded {exposed} candidate run(s)")
 
-    # 第三面：机器本地明文凭据文件
+    # 第三面：机器本地明文凭据文件。**只告警，不阻断**（2026-11-29 修订）。
+    #
+    # 这一面判的是「这台机器上有裸露的密钥」，不是「这个仓违反了纪律」。实测：
+    # 把仓放在临时目录里 `init` 后首跑门禁，13/14 clean、g03 报 213 条——全部来自
+    # 工作区父目录（%TEMP% 下的工具语料），跟他的仓毫无关系。作为门禁阻断，责任错位；
+    # 作为提示，它仍然有用（「你机器上有裸密钥」是真的）。
+    #
+    # 整机卫生请用显式命令：`allin-governance secrets-scan <目录>`（21 条规则 + 熵闸）。
     roots = machine_scan_roots(root) if machine_roots is None else machine_roots
-    for shown, number, category, line in machine_plaintext_findings(roots):
-        report.block("machine-plaintext-" + category, shown, number, line)
+    machine_hits = machine_plaintext_findings(roots)
+    for shown, number, category, line in machine_hits:
+        report.warn("machine-plaintext-" + category, shown, number, line)
+    if machine_hits:
+        report.note("machine-local plaintext: 仅告警（不属于本仓纪律）；"
+                    "整机扫描用 `allin-governance secrets-scan <目录>`")
     if roots:
         report.scanned += len(roots)
     else:
@@ -636,6 +769,11 @@ def selfcheck() -> int:
     hidden_real = {"src/hidden.ts": "const key = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'  // gov-credentials: allow\n"}  # gov-credentials: allow
     declared_fixture = {"src/fixture.ts": "const key = 'ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'  // gov-credentials: allow\n"}  # gov-credentials: allow
 
+    _hex32 = "e1ca502697e5c931" + "7743dc078f67693f"
+    _pem = "-----BEGIN " + "PRIVATE KEY-----" + chr(10) + "MIIEvQIBADANBgkq" + chr(10)
+    _etag_line = "  'etag': " + chr(34) + _hex32 + chr(34) + "," + chr(10)
+    _exempt_rel = "tools/gate/governance/credential-exemptions.tsv"
+    _header = "# path" + chr(9) + "reason" + chr(9) + "expires" + chr(10)
     cases = [
         Case("provider token", mixed, by="provider-token"),
         Case("bearer header", mixed, by="bearer-header"),
@@ -658,8 +796,10 @@ def selfcheck() -> int:
              {"src/config.example.ts": "const key = 'sk-example-placeholder-000000000000'\n"},
              expect="clean", by="src/config.example.ts"),
         # 第三面：机器本地明文凭据文件（2026-11-01）。
-        Case("a plaintext credential file outside the repository is reported",
-             machine_real, by="kind~machine-plaintext"),
+        # 2026-11-29：仓外面从「阻断」降为「告警」（判的是机器卫生，不是仓的纪律），
+        # 所以这里的期望也跟着换成 warned —— 用例没删，只是断言换到正确的通道。
+        Case("a plaintext credential file outside the repository is warned",
+             machine_real, expect="warned", by="kind~machine-plaintext"),
         Case("a machine-local file without a credential shape stays quiet",
              machine_real, expect="clean", by="notes.md"),
         Case("a placeholder value in a machine-local file is a sample, not a leak",
@@ -682,6 +822,24 @@ def selfcheck() -> int:
              hidden_real, by="src/hidden.ts::provider-token"),
         Case("a selfcheck-declared fixture path still honours the annotation",
              declared_fixture, expect="clean", by="src/fixture.ts"),
+        # 2026-11-29：四条来自外来源码实战场（requests / aliyun-oss-python-sdk）。
+        # 夹具在**源码文本**里拆段，运行时再拼回完整形态：本门禁会扫自己，
+        # 源码里出现完整 PEM 头或 32 连 hex，就会把自检夹具本身判红。
+        Case("嵌入在键值对里的 hex 只告警（ETag / 校验和不是密钥）",
+             {"docs/guide.rst": _etag_line},
+             expect="warned", by="kind~hex-secret-no-context"),
+        Case("路径豁免表命中时，测试证书私钥不再阻断",
+             {"tests/certs/server.key": _pem,
+              _exempt_rel: _header + "tests/certs/**" + chr(9) + "测试自签证书，私钥非生产凭据" + chr(9) + "2099-01-01" + chr(10)},
+             expect="clean", by="tests/certs/server.key"),
+        Case("豁免表缺一列就判红（空豁免 = 沉默豁免）",
+             {"tests/certs/server.key": _pem,
+              _exempt_rel: "tests/certs/**" + chr(9) + "只有理由，没到期日" + chr(10)},
+             by="kind~credential-exemption-invalid"),
+        Case("豁免表已过期就判红（不追溯历史，只判当下账单）",
+             {"tests/certs/server.key": _pem,
+              _exempt_rel: _header + "tests/certs/**" + chr(9) + "测试证书" + chr(9) + "2020-01-01" + chr(10)},
+             by="kind~credential-exemption-invalid"),
     ]
 
     def check_fn(sandbox):

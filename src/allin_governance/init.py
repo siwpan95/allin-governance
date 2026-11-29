@@ -752,6 +752,12 @@ def build_plan(target: Path, *, force: bool, with_git: bool, license_id: str | N
     # 工作区成员登记：`init` 只能管一个仓，多仓并排时需要一份清单声明「谁被治理」。
     # 与 pnpm-workspace / Cargo members / Nx workspace.json 同法，stdlib-only。
     plan.copy(f"{root}/projects.py", suite / "projects.py", force=force)
+    # 凭据路径豁免表（2026-11-29）：外来源码里常有非生产凭据材料（测试证书、
+    # 示例私钥）。逐行注解要改上游代码，不现实；这里给一份**带理由与到期日**的
+    # 路径豁免表，空表即全部严格。判据在 g03 里（缺列/过期都会判红）。
+    exemptions = suite / "credential-exemptions.tsv"
+    if exemptions.is_file():
+        plan.copy(f"{root}/credential-exemptions.tsv", exemptions, force=force)
     plan.write("workspace.json",
                json.dumps({"schema": "governance-workspace/v1", "projects": []},
                           ensure_ascii=False, indent=2) + chr(10),

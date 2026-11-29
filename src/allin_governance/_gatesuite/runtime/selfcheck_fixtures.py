@@ -28,6 +28,9 @@ class Case:
     """One self-check scenario: stage ``files``, then assert an outcome.
 
     ``expect="caught"`` asserts the gate flagged the injected defect;
+    ``expect="warned"`` asserts it flagged it on the **warn channel** (a gate may
+    legitimately report something without blocking — e.g. machine-local secrets,
+    which are the machine's hygiene, not the repo's discipline);
     ``expect="clean"`` asserts it raised no false positive.  ``by`` selects the
     signal that must be present (caught) or absent (clean) in the outcome:
 
@@ -54,6 +57,11 @@ class Signals:
     paths: frozenset[str]
     pairs: frozenset[str]
     skips: frozenset[str]
+    #: 告警通道（`report.warnings`）。与 findings 分开是刻意的：
+    #: 「抓到了但不阻断」与「没抓到」是两件事，合并会让 expect="warned" 失去意义。
+    warned_kinds: frozenset[str] = frozenset()
+    warned_paths: frozenset[str] = frozenset()
+    warned_pairs: frozenset[str] = frozenset()
 
     def seen(self, by: str | None) -> bool:
         """Whether the selected signal was observed in the report."""
@@ -68,6 +76,19 @@ class Signals:
         if "::" in by:
             return by in self.pairs
         return by in self.kinds or by in self.paths
+
+    def warned(self, by: str | None) -> bool:
+        """同 `seen`，但只看告警通道。`by=None` 表示「有任何告警」。"""
+        if by is None:
+            return bool(self.warned_kinds)
+        if by.startswith("kind~"):
+            return any(kind.startswith(by[5:]) for kind in self.warned_kinds)
+        if "||" in by:
+            return any(part in self.warned_kinds or part in self.warned_paths
+                       for part in by.split("||"))
+        if "::" in by:
+            return by in self.warned_pairs
+        return by in self.warned_kinds or by in self.warned_paths
 
 
 def signals(report) -> Signals:
@@ -84,11 +105,21 @@ def signals(report) -> Signals:
         kinds.add(finding.kind)
         paths.add(finding.path)
         pairs.add(f"{finding.path}::{finding.kind}")
+    w_kinds: set[str] = set()
+    w_paths: set[str] = set()
+    w_pairs: set[str] = set()
+    for warning in getattr(report, "warnings", []) or []:
+        w_kinds.add(warning.kind)
+        w_paths.add(warning.path)
+        w_pairs.add(f"{warning.path}::{warning.kind}")
     return Signals(
         frozenset(kinds),
         frozenset(paths),
         frozenset(pairs),
         frozenset(report.skipped),
+        frozenset(w_kinds),
+        frozenset(w_paths),
+        frozenset(w_pairs),
     )
 
 
@@ -135,7 +166,11 @@ def run_cases(gate: str, cases: Sequence[Case], check_fn) -> int:
     check = govlib.SelfCheck(gate=gate)
     for case in cases:
         with sandbox_with(case.files) as sandbox:
-            seen = check_fn(sandbox).seen(case.by)
+            signals_ = check_fn(sandbox)
+            if case.expect == "warned":
+                check.detects(case.label, signals_.warned(case.by))
+                continue
+            seen = signals_.seen(case.by)
             if case.expect == "caught":
                 check.detects(case.label, seen)
             else:

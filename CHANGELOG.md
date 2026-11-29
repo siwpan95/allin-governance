@@ -1,5 +1,34 @@
 # 变更记录
 
+## 2.5.21 — 2026-11-29
+
+### g03 三条降噪 + 凭据路径豁免（三个 Gitee 公开仓实战场逼出来的）
+
+拿 Flask / requests / aliyun-oss-python-sdk 三个外部仓跑 `init --brownfield` + 门禁，
+两个仓被判红，命中分三类：**机器卫生**、**测试/文档样例的误报**、**上游真的提交了测试私钥**。
+下面按类收口。
+
+- **机器本地明文只告警**：第三面判的是「这台机器上有没有裸露的密钥」，不是「这个仓守不守纪律」。
+  实测把仓放在临时目录里，首跑吃到 **213 条**与仓无关的命中（`%TEMP%` 下的工具语料）。
+  现在只出 `warn`，退出码不受影响；整机卫生用 `allin-governance secrets-scan <目录>` 显式跑。
+- **裸 hex 只在「裸」或「凭据语境」时阻断**：`'etag': "e1ca…693f"`（requests 文档）、
+  `PartInfo(2, 'AF94…063B')`（aliyun 分片 ETag）都被判成密钥。40/64 位早已按上下文判，
+  30–39 位（含 Gitee PAT 的 32 位）现在对齐：整行只剩这个 hex，或行内有 token/password/密钥
+  才阻断；键值对/函数调用里的 hex 降为 `warn`（`hex-secret-no-context`）。
+- **URL userinfo 认字典词与占位符**：`user:pass%20pass@complex.url.com`、
+  `{ENCODED_USER}:{ENCODED_PASSWORD}@...` 是 requests 的 URL 解析测试样例，不是凭据。
+- **新增凭据路径豁免表** `tools/gate/governance/credential-exemptions.tsv`
+  （`path<TAB>reason<TAB>expires`）：上游的测试自签证书/示例私钥不必逐行改动上游代码，
+  一条 glob 收敛。缺列、日期写错、已过期一律判红——空豁免等于沉默豁免。
+  BOM 也被容忍（记事本编辑后首行不会变成「坏数据」）。
+- **自检设施新增告警通道断言**（`expect="warned"`）：2.5.19 加 `warn` 通道时自检没跟上，
+  所有「只告警」的判据在自检里都等于「没抓到」。warn 与 finding 分列，不互相污染。
+
+实测结果：Flask **14/14**（零豁免）；aliyun **14/14**（`tests/**` `examples/**` `unittests/**` 三条）；
+requests **14/14**（`tests/certs/**` 一条）。改动前分别是 13/14、13/14、13/14。
+
+131 测试 + 20 道门禁自检全绿（g03 自检 19 抓 / 11 静）。
+
 ## 2.5.20 — 2026-11-29
 
 ### `projects add` 支持兄弟目录（写新人指南时实测撞到的第一个崩溃）

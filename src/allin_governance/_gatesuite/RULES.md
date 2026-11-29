@@ -108,6 +108,22 @@
 6. **同步状态只信远端**：`origin/BR` 是缓存，任何一次用 URL 直推都会让它过期；判定必须走 `git ls-remote`，并把方向（本地领先 / 远端领先 / 分叉）分别报出来。
 7. **「没 fetch 过」不等于「分叉」**：`merge-base --is-ancestor` 对「不是祖先」与「本地没这个对象」返回同一个非零退出码。凡远端 sha 不在本地对象库，**先补取该分支的远端跟踪 ref 再判**（`git fetch <remote> +refs/heads/<BR>:refs/remotes/<remote>/<BR>`，不动本地分支/索引/工作树）；补取失败就记 `UNVERIFIED` + SKIP 并打印原因。2026-10-29 实证：本仓落后 origin/master **3 笔**却被旧判据报成 `DIVERGED`，提示去 rebase —— 方向反了。
 8. **自检夹具要落在被扫的位置**：`g04` 用**真实的本地裸仓**跑通 `IN_SYNC → LOCAL_AHEAD → DIVERGED → REMOTE_AHEAD`（第四态是「克隆后从未 fetch」的回归夹具）；`g03` 的夹具注记必须写进夹具文件内容里（写在生成夹具的代码行上只豁免门禁自身）。
+9. **机器本地明文只告警**（2026-11-29 修订）：g03 的第三面会浅扫工作区父目录与家目录常见位置，
+   判的是**这台机器**有没有裸露的密钥，不是**这个仓**守不守纪律。所以它只出 `warn`，
+   不影响退出码；整机卫生请用 `allin-governance secrets-scan <目录>` 显式跑。
+   起因：外来源码实测时，把仓放在临时目录里，首跑就吃到 213 条与仓无关的命中。
+10. **路径豁免要有账**（2026-11-29 新增）：仓里确有非生产凭据材料（测试自签证书、示例私钥）时，
+   在 `tools/gate/governance/credential-exemptions.tsv` 登记 `path<TAB>reason<TAB>expires`。
+   三列缺一列、日期写错、或已过期 ⇒ 判红；每条命中计数可见。逐行注解要改上游代码，
+   治理别人的仓时那条路走不通 —— 这是 gitleaks `allowlist.paths` 的同款取舍。
+11. **裸 hex 与 URL userinfo 的降噪口径**（2026-11-29 实测后统一）：
+   - 裸 hex（30+ 位）只有在**整行去掉它后只剩引号/空白**（裸密钥形态）或**行内有凭据语境**
+     （token/password/密钥…）时才阻断；键值对/函数调用里的 hex（ETag、校验和、分片 ID）只告警；
+   - URL 里的 `user:pass` 若是字典词组合（`user:pass%20pass`）、花括号占位符（`{ENCODED_USER}`）
+     或环境展开，视为文档/测试样例。
+   实测依据：requests 的 `'etag': "e1ca…693f"` 与 `user:pass%20pass@complex.url.com`、
+   aliyun 的 `PartInfo(2, 'AF94…063B')` 三类误报，都能让一个新人的仓永远绿不了。
+
 
 ## 四、规则 → 机械保障 总表
 
