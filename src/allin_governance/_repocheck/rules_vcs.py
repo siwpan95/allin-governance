@@ -12,7 +12,7 @@ import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from rulebase import CheckResult, Rule, Severity
+from rulebase import PASS, CheckResult, Rule, Severity
 
 if TYPE_CHECKING:  # pragma: no cover
     from scanctx import ProjectContext
@@ -532,14 +532,25 @@ def _suffix(rel: str) -> str:
 
 #: 明显是占位/示例的取值，不算泄露（AWS 官方文档示例就是 AKIA...EXAMPLE）。
 _EXAMPLE_MARKERS = ("EXAMPLE", "FAKE", "DUMMY", "PLACEHOLDER", "XXXX",
-                    "REDACTED", "CHANGEME", "YOUR_KEY", "MOCK")
+                    "REDACTED", "CHANGEME", "YOUR_KEY", "MOCK",
+                    # 2026-11-29：`sk-e2efixture1234567890` 这类自证夹具。
+                    # 与 gitleaks 的 stopwords 同法（凭据里出现 fixture 的概率可忽略）。
+                    "FIXTURE")
 
 #: 测试夹具目录：放过示例值，否则每个安全工具的自测都会自报泄漏。
 _SECRET_SKIP_PREFIXES = ("tests/fixtures/", "test/fixtures/", "fixtures/",
                          "testdata/", "tests/testdata/")
 
 
-def _looks_like_non_secret(value: str) -> bool:
+def _looks_like_slug(value: str) -> bool:
+    """``x-y-z`` / ``a.b.c`` 形态的可读标识符（全小写、至少两个 ≥3 字母的单词段）。"""
+    if len(value) < 8 or not re.fullmatch(r"[a-z0-9]+(?:[-._][a-z0-9]+)+", value):
+        return False
+    words = [s for s in re.split(r"[-._]", value) if s.isalpha() and len(s) >= 3]
+    return len(words) >= 2
+
+
+def _looks_like_non_secret(value: str, key_name: str = "") -> bool:
     """取值是否**结构上**就不可能是密钥（2026-11-21 新增）。
 
     实测：规则 23 在发布区 139 仓上报出 16 条「疑似硬编码密钥」，逐条核实
@@ -564,6 +575,11 @@ def _looks_like_non_secret(value: str) -> bool:
     """
     if not value:
         return True
+    # 含中日韩文字 ⇒ 人读的消息/提示语，不是凭据（凭据字符集是 ASCII）。
+    # 2026-11-29 实测：`website/src/crypto/errors.js` 的
+    # `KEY_UNAVAILABLE: '密钥不可用（未配置或已被轮换移除）'` 被通用规则判成密钥。
+    if _CJK_RE.search(value):
+        return True
     if "://" in value or value.startswith(("www.", "http", "//")):
         return True
     if "{" in value or "}" in value:
@@ -578,6 +594,12 @@ def _looks_like_non_secret(value: str) -> bool:
         if all(p and p.replace("_", "").isalnum() and p.replace("_", "").islower()
                for p in parts):
             return True
+    # 形如 governance-dashboard / orphan-probe.txt：小写单词 + 分隔符的可读 slug
+    # ⇒ 标识符，不是凭据。2026-11-29 实测：`pageKey: 'governance-dashboard'`、
+    # `assetKey: 'orphan-probe.txt'` 都因熵过阈值被通用规则命中。
+    # **键名含 pass/pwd/secret 时不适用** —— 「word-word-word」形态也可能是一句口令。
+    if not any(t in key_name for t in ("pass", "pwd", "secret")) and _looks_like_slug(value):
+        return True
     # 形如 portal_grace_until / ADVENTURELOG_RECORD_STAGE / bcyz_quest_v1：
     # 下划线分隔的**常量名 / 环境变量名**，不是密钥值。
     # 实测 mirsolo 的 KEY_PORTAL_GRACE、game-prototypes 的 stage_env_key、
@@ -606,6 +628,9 @@ def _is_placeholder(value: str) -> bool:
 
 
 _ENTROPY_THRESHOLD = 3.5
+
+#: 日文假名 + 中日韩统一表意文字。凭据字符集是 ASCII，出现这些字符即人读文案。
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")
 
 
 def shannon_entropy(text: str) -> float:
@@ -647,9 +672,28 @@ def _is_explanation_line(text: str, pos: int) -> bool:
     return any(marker in line for marker in _DOC_EXPLANATION_MARKERS)
 
 
+#: 行内豁免标记：与业界同法（gitleaks 的 ``# gitleaks:allow``、detect-secrets 的
+#: ``# pragma: allowlist secret``）。本套件的既有标记是 ``gov-credentials: allow``
+#: （`allin/scripts/scan-secrets.sh` 已按它遮蔽），但 repocheck 此前不认 ⇒
+#: 同一行在两条判据里结论相反，抖动一次就阻断。
+_ALLOW_MARKERS = re.compile(
+    r"gov-credentials:\s*allow"
+    r"|repo-hygiene:\s*allow"
+    r"|gitleaks:\s*allow"
+    r"|pragma:\s*allowlist[-\s]?secret",
+    re.I,
+)
+
+
+def _allow_marked(text: str, pos: int) -> bool:
+    """该命中所在行是否带**行内**豁免标记（跨行不算，与业界一致）。"""
+    return bool(_ALLOW_MARKERS.search(_line_at(text, pos)))
+
+
 def _check_secrets(ctx: "ProjectContext") -> CheckResult:
     """规则 23：`git ls-files` 文本里是否有硬编码凭据。"""
     hits: list[str] = []
+    excused: set[int] = set()   # 按行去重：同一行会被模式循环与通用循环各看一次
     scanned = 0
     for rel in ctx.git.ls_files:
         suffix = _suffix(rel)
@@ -670,6 +714,9 @@ def _check_secrets(ctx: "ProjectContext") -> CheckResult:
             for hit in pattern.finditer(text):
                 if _is_placeholder(hit.group(0)):
                     continue
+                if _allow_marked(text, hit.start()):
+                    excused.add(text.count(chr(10), 0, hit.start()))
+                    continue
                 if is_doc and _is_explanation_line(text, hit.start()):
                     continue
                 hits.append(f"{rel}({label})")
@@ -684,7 +731,11 @@ def _check_secrets(ctx: "ProjectContext") -> CheckResult:
                     continue
                 # 2026-11-21：结构上就不可能是密钥的取值（URL / 模板串 /
                 # 业务标识符）不报 —— 见 _looks_like_non_secret 的实测依据。
-                if _looks_like_non_secret(value):
+                key_name = re.split(r"[:=]", match.group(0), 1)[0].strip().lower()
+                if _looks_like_non_secret(value, key_name):
+                    continue
+                if _allow_marked(text, match.start()):
+                    excused.add(text.count(chr(10), 0, match.start()))
                     continue
                 if is_doc and _is_explanation_line(text, match.start()):
                     continue
@@ -697,7 +748,10 @@ def _check_secrets(ctx: "ProjectContext") -> CheckResult:
             break
 
     if not hits:
-        return CheckResult.ok()
+        # 放行了几处要写出来：静默豁免和静默漏报在日志上长得一样。
+        detail = (f"{len(excused)} 行按行内标记放行（gov-credentials/gitleaks/pragma）"
+                  if excused else "")
+        return CheckResult(PASS, detail)
     return CheckResult.bad("；".join(hits))
 
 

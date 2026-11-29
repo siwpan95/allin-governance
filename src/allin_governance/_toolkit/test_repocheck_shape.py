@@ -71,3 +71,47 @@ def test_monorepo_profile_keeps_discovery(tmp_path):
     root = _fake_repo(tmp_path, workspace=True)
     results = scanner.scan(root, single_repo=False)
     assert {Path(r["path"]).name for r in results} == {"pkg", "tests"}
+
+
+# ---------------------------------------------------------------------------
+# R9：行内豁免标记（2026-11-29）
+# 依据：gitleaks `# gitleaks:allow`、detect-secrets `# pragma: allowlist secret`
+# 都是「同行注释放行」。本套件既有标记 `gov-credentials: allow` 被
+# `allin/scripts/scan-secrets.sh` 认可，repocheck 却不认 —— 同一行两条判据结论相反。
+# ---------------------------------------------------------------------------
+_SECRET_LINE = "TOKEN='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'"
+
+
+class _StubGit:
+    ls_files = ("scripts/x.sh",)
+
+
+class _StubCtx:
+    git = _StubGit()
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+
+    def text(self, _rel: str) -> str:
+        return self._text
+
+
+def _secret_result(text: str):
+    return rules_vcs._check_secrets(_StubCtx(text))
+
+
+def test_inline_allow_marker_excuses_same_line():
+    for marker in ("gov-credentials: allow", "gitleaks:allow", "pragma: allowlist secret"):
+        res = _secret_result(f"{_SECRET_LINE}  # {marker}\n")
+        assert res.status == "pass", marker
+        assert "放行" in res.detail, marker
+
+
+def test_marker_on_other_line_does_not_excuse():
+    res = _secret_result(f"# gov-credentials: allow\n{_SECRET_LINE}\n")
+    assert res.status == "fail"
+
+
+def test_unmarked_secret_still_fails():
+    res = _secret_result(f"{_SECRET_LINE}\n")
+    assert res.status == "fail" and "GitHub token" in res.detail

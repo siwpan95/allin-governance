@@ -1,5 +1,30 @@
 # 变更记录
 
+## 2.5.13 — 2026-11-29
+
+### 规则 23 认行内豁免标记，并去掉两类结构性误报（R9）
+
+`publish_area_gate` 曾出现「一次红、五次绿」的不可复现阻断：同一行在
+`allin/scripts/scan-secrets.sh`（认 `gov-credentials: allow`）与 repocheck
+（不认）里结论相反。判据不认标记，等于把「证据齐全的豁免」当成「没写过的豁免」。
+
+- **行内标记**：同行出现 `gov-credentials: allow` / `repo-hygiene: allow` /
+  `gitleaks:allow` / `pragma: allowlist secret` 即放行，跨行不算——
+  与 gitleaks、detect-secrets 同法（业界只有行内豁免，没有块级豁免）；
+- **报告仍留痕**：detail 写「N 行按行内标记放行」。静默豁免与静默漏报在日志上无法区分；
+- **两类结构性误报**（2026-11-29 实测于 allin）：
+  1. 含中日韩文字的值 ⇒ 人读文案，不是凭据
+     （`KEY_UNAVAILABLE: '密钥不可用（未配置或已被轮换移除）'`）；
+  2. 小写单词 + 分隔符的可读 slug ⇒ 标识符
+     （`pageKey: 'governance-dashboard'`、`assetKey: 'orphan-probe.txt'`）。
+     **键名含 pass/pwd/secret 时不适用** ——「word-word-word」也可能是一句口令。
+- 占位词表补 `FIXTURE`（与 gitleaks stopwords 同法）。
+
+实测：allin 由 3 处命中降为 **0**；停放区 73 仓全扫 **4 处 / 2 仓**
+（压缩 JS 与遗留脚本），说明移回批次不会引发连锁红。
+
+测试 122 通过（新增 3 条标记锁测）。
+
 ## 2.5.12 — 2026-11-29
 
 ### `repocheck`：单仓形态优先 + `.pem` 按内容判私钥
