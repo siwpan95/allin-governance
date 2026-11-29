@@ -632,6 +632,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--root", default=None, help="work tree to judge (default: discovered from this file)")
     parser.add_argument("--quiet", action="store_true", help="print the summary line only")
     parser.add_argument("--selfcheck", action="store_true", help="inject fixtures and prove the gate works")
+    parser.add_argument("--no-machine-plaintext", action="store_true",
+                        help="只判 --root：跳过机器本地明文源（夹具/差分测试用；不放宽 tracked 面）")
     govlib.add_baseline_argument(parser)
     args = parser.parse_args(argv)
     if args.selfcheck:
@@ -639,7 +641,9 @@ def main(argv: list[str]) -> int:
 
     root = Path(args.root).resolve() if args.root else govlib.repo_root()
     baseline_path = Path(args.baseline) if args.baseline else govlib.GOVERNANCE_DIR / "baseline" / f"{GATE}.txt"
-    report = scan(root)
+    # 夹具树是临时目录：`machine_scan_roots()` 会把它的父目录（%TEMP%）当机器工作区浅扫，
+    # 结果扫到别人的仓库、报出与夹具无关的命中（实测 213 条）。只在显式要求时关掉。
+    report = scan(root, machine_roots=[] if args.no_machine_plaintext else None)
     baseline = Baseline(baseline_path)
     if args.write_baseline:
         baseline.write(report.findings)

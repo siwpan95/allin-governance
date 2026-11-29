@@ -1,5 +1,19 @@
 # 变更记录
 
+## 2.5.18 — 2026-11-29
+
+### g03 加 `--no-machine-plaintext`：让凭据门禁可被差分测试
+
+govrule 新增 `probe`（差分探针）：把同一份夹具喂给 Python 门禁当第二实现，比红绿。
+g03 此前除了 `--root` 还会扫「机器本地明文源」——`machine_scan_roots()` 把夹具的
+**父目录**（`%TEMP%`）当工作区浅扫，结果扫到别人的仓库、报出 213 条与夹具无关的命中。
+
+- 新增 `--no-machine-plaintext`：只判 `--root`，跳过父目录/家目录那两处机器源；
+- **不放宽 tracked 面**：`git ls-files` 与 `.git/config` 照判；
+- 默认行为不变（CI 仍扫机器源）；仅供夹具/差分测试显式使用。
+
+实测：govrule `probe` 17 例可比全部一致（g03 11 例 / g01 / g05 / g19.command-targets）。
+
 ## 2.5.17 — 2026-11-29
 
 ### `ledger draft --with-days`：逐日明细的机读出口
