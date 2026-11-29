@@ -220,6 +220,8 @@ def _cmd_ledger(argv: list[str]) -> int:
     d.add_argument("--ledger", type=Path, default=None)
     d.add_argument("--out", type=Path, required=True)
     d.add_argument("--json", action="store_true")
+    d.add_argument("--with-days", action="store_true",
+                   help="JSON 里带上逐日明细（给 agent 的 ledger tick 用；默认只出汇总）")
     args = ap.parse_args(argv)
 
     if args.source and len(args.source) > 1:
@@ -238,7 +240,8 @@ def _cmd_ledger(argv: list[str]) -> int:
                  version=__version__)
     if args.json:
         import json as _json
-        print(_json.dumps({k: v for k, v in data.items() if k != "days"},
+        drop = () if args.with_days else ("days",)
+        print(_json.dumps({k: v for k, v in data.items() if k not in drop},
                           ensure_ascii=False, indent=2, default=str))
     else:
         print(f"ledger -> {args.out}")
