@@ -268,6 +268,9 @@ class Report:
 
     title: str
     findings: list[Finding] = field(default_factory=list)
+    #: 非阻断发现（与 govrule 的 `severity=warn` 同义：`warned` 与 `findings` 分列）。
+    #: 出现在输出里、计入计数，但**不改变退出码**——「看得见」与「拦住」是两件事。
+    warnings: list[Finding] = field(default_factory=list)
     exempted: Counter = field(default_factory=Counter)
     skipped: Counter = field(default_factory=Counter)
     notes: list[str] = field(default_factory=list)
@@ -275,6 +278,9 @@ class Report:
 
     def block(self, kind: str, path: str, line: int, text: str) -> None:
         self.findings.append(Finding(path=path, line=line, text=text, kind=kind))
+
+    def warn(self, kind: str, path: str, line: int, text: str) -> None:
+        self.warnings.append(Finding(path=path, line=line, text=text, kind=kind))
 
     def exempt(self, reason: str, count: int = 1) -> None:
         """Record an exclusion so the count stays visible in the output."""
@@ -314,13 +320,20 @@ class Report:
         lines = [
             f"{self.title}: scanned {self.scanned} file(s); "
             f"blocking {len(self.findings)}; exempted {sum(self.exempted.values())}; "
-            f"skipped {sum(self.skipped.values())}."
+            f"skipped {sum(self.skipped.values())}"
+            + (f"; warned {len(self.warnings)}." if self.warnings else ".")
         ]
         for index, finding in enumerate(self.findings[:sample_limit]):
             lines.append(f"  BLOCK {finding.path}:{finding.line}: {finding.kind}: {finding.text.strip()[:160]}")
         remaining = len(self.findings) - sample_limit
         if remaining > 0:
             lines.append(f"  ... and {remaining} more blocking finding(s)")
+        for index, warning in enumerate(self.warnings[:sample_limit]):
+            lines.append(f"  WARN {warning.path}:{warning.line}: {warning.kind}: "
+                         f"{warning.text.strip()[:160]}")
+        remaining_warn = len(self.warnings) - sample_limit
+        if remaining_warn > 0:
+            lines.append(f"  ... and {remaining_warn} more warning(s)")
         if self.exempted:
             detail = ", ".join(f"{reason}={count}" for reason, count in sorted(self.exempted.items()))
             lines.append(f"  exempted: {detail}")

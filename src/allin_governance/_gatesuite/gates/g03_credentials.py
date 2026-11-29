@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import base64
 import os
 import re
 import subprocess
@@ -83,6 +84,20 @@ _HEX_RUN = re.compile(r"(?<![0-9a-fA-F:/@])[0-9a-fA-F]{30,}(?![0-9a-fA-F:/@])") 
 #: `1801377264ed4b38…`（32 位 hex）出现 10 次，被 hex-secret 规则整片判红。
 #: 这里刻意截断：整串写进注释，本门禁拷进目标仓后会**判它自己**。
 _HEX_IDENTIFIER_REPEATS = 3
+
+#: base64 片段（≥20 字符，允许尾部 padding）。与 govrule `g03b` 的
+#: `extract text-lines(base64)` 同形：按行取，不跨行拼。
+_B64_RUN = re.compile(r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/=])")
+
+#: 解码后**只认提供商前缀**，不对解码结果做通用熵判定：
+#: 解码会把随机噪声的熵抬起来，通用规则在那一层几乎没有选择性。
+#: 与 govrule `g03b.encoded-credentials` 的 where 子句逐字同集（两边共用一套形状）。
+_B64_SECRET = re.compile(
+    r"(ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_\-]{18,}"
+    r"|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{32,})")
+
+#: 与 govrule 同集的样例标记：行内出现即豁免。
+_B64_SAMPLE = re.compile(r"<[A-Za-z_][A-Za-z0-9_]*>|your-|xxxx|REDACTED|EXAMPLE", re.I)
 
 #: A value that is a documented sample rather than a secret.
 PLACEHOLDER_VALUE = re.compile(
@@ -481,6 +496,19 @@ def scan(root: Path, *, include_docs: bool = True,
         if not matched:
             report.exempt("candidate line carried no credential shape")
 
+    # 第四面：base64 编码的凭据（govrule `g03b` 的参考实现）。
+    # 单独一遍全文扫描——候选行是关键字预筛，base64 串没有关键字，进不去。
+    exposed, b64_hits = base64_credentials(root)
+    for rel, number, line in b64_hits:
+        if _B64_SAMPLE.search(line):
+            report.exempt("base64 sample marker")
+            continue
+        # **warn 而不是 block**：与 govrule 的 `severity warn / status experimental`
+        # 对齐——能力常备、默认不拦；升 blocking 只由真实命中触发。
+        report.warn("base64-credential", rel, number, line)
+    if exposed:
+        report.note(f"base64: decoded {exposed} candidate run(s)")
+
     # 第三面：机器本地明文凭据文件
     roots = machine_scan_roots(root) if machine_roots is None else machine_roots
     for shown, number, category, line in machine_plaintext_findings(roots):
@@ -490,6 +518,49 @@ def scan(root: Path, *, include_docs: bool = True,
     else:
         report.skip("no machine-local credential roots to scan")
     return report
+
+
+def base64_credentials(root: Path) -> tuple[int, list[tuple[str, int, str]]]:
+    """Decode base64 runs and look for provider-prefixed tokens inside them.
+
+    Why a separate pass: `candidate_lines()` is a `git grep` prefilter over
+    credential keywords; a base64 blob has no keyword, so it never enters that
+    list. govrule's `g03b` rule extracts base64 per line — this is the same
+    shape, and the two are compared by `govrule probe`.
+
+    Returns ``(exposed, hits)``: how many runs decoded to text at all (the
+    denominator), and the ones that carried a provider token.
+    """
+    exposed = 0
+    hits: list[tuple[str, int, str]] = []
+    try:
+        files = govlib.tracked_files(root)
+    except GateError:
+        # 空语料（自检沙箱的 clean 夹具就是）：这一面没有对象可判，如实回 0。
+        # `tracked_files` 拒绝判空语料是**主判据**的纪律，不该让补充面把整道门禁带崩。
+        return 0, []
+    for rel in files:
+        text = govlib.read_text(root / rel, limit_bytes=2_000_000)
+        if not text:
+            continue
+        for match in _B64_RUN.finditer(text):
+            blob = match.group(0)
+            try:
+                raw = base64.b64decode(blob + "=" * (-len(blob) % 4), validate=True)
+            except (ValueError, base64.binascii.Error):
+                continue
+            try:
+                decoded = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            exposed += 1
+            if _B64_SECRET.search(decoded):
+                number = text.count("\n", 0, match.start()) + 1
+                lines = text.splitlines()
+                line = lines[number - 1] if 0 < number <= len(lines) else ""
+                hits.append((rel, number, line))
+                break
+    return exposed, hits
 
 
 def selfcheck() -> int:
