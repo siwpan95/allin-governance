@@ -31,6 +31,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
@@ -72,6 +73,15 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # （量词吃掉前 63 位后，负向前视撞上第 64 位 hex 而整体失配）。
     ("hex-secret", re.compile(r"(?<![0-9a-fA-F:/@])(?:[0-9a-fA-F]{30,})(?![0-9a-fA-F:/@])")),  # gov-paths: allow —— 字符类里的 F:/ 被 g01 WIN_PATH 误判为 windows 路径，非真路径
 )
+
+#: 裸 hex 串（与 PATTERNS 里的 hex-secret 同形），供「同文件重复」判据预统计。
+_HEX_RUN = re.compile(r"(?<![0-9a-fA-F:/@])[0-9a-fA-F]{30,}(?![0-9a-fA-F:/@])")
+
+#: 同一 30+ hex 在同一文件里出现这么多次 ⇒ 是**标识符**，不是凭据。
+#: 依据：凭据只会出现一次（用一次就够），而 DOM id / JS 变量名会反复引用。
+#: 2026-11-29 清洁室实测：`广东疫情地图.html` 的 echarts 容器 id
+#: `1801377264ed4b38ac0ee0dd08a53e9b` 出现 10 次，被 hex-secret 规则整片判红。
+_HEX_IDENTIFIER_REPEATS = 3
 
 #: A value that is a documented sample rather than a secret.
 PLACEHOLDER_VALUE = re.compile(
@@ -290,7 +300,8 @@ def _url_query_key(line: str, at: int) -> str | None:
     return m.group(1) if m is not None else None
 
 
-def looks_like_secret_hex(value: str, line: str = "", at: int | None = None) -> bool:
+def looks_like_secret_hex(value: str, line: str = "", at: int | None = None,
+                          repeated: frozenset[str] = frozenset()) -> bool:
     """A bare hex run is a credential only when it is long and high-entropy.
 
     40/64 位是 git SHA 与 SHA-256 的标准长度，公开仓里遍布 action 钉、提交留档、
@@ -308,6 +319,9 @@ def looks_like_secret_hex(value: str, line: str = "", at: int | None = None) -> 
     """
     h = value.lower()
     if not re.fullmatch(r"[0-9a-f]{30,}", h):
+        return False
+    # 同文件重复 ≥3 次 ⇒ 标识符（DOM id / 变量名），不是凭据。
+    if h in repeated:
         return False
     if shannon_entropy(h) < 3.5:
         return False
@@ -417,6 +431,13 @@ def scan(root: Path, *, include_docs: bool = True,
 
     candidates = candidate_lines(root)
     report.scanned += len({path for path, _number, _line in candidates})
+    # 同一文件里重复出现的裸 hex 先统计出来：重复是「标识符」的结构证据。
+    hex_seen: dict[str, Counter[str]] = {}
+    for path, _number, line in candidates:
+        for m in _HEX_RUN.finditer(line):
+            hex_seen.setdefault(path, Counter())[m.group(0).lower()] += 1
+    repeated_hex = {p: frozenset(v for v, c in cnt.items() if c >= _HEX_IDENTIFIER_REPEATS)
+                    for p, cnt in hex_seen.items()}
     allowed_annotation = annotation_allowlist(root, annotation_paths)
     for path, number, line in candidates:
         # P0-2（2026-11-08）：样例后缀不再整文件豁免。占位符由
@@ -450,7 +471,7 @@ def scan(root: Path, *, include_docs: bool = True,
                     report.exempt("token shape carries a synthetic marker")
                     continue
                 if category == "hex-secret" and not looks_like_secret_hex(
-                        value, line, match.start()):
+                        value, line, match.start(), repeated_hex.get(path, frozenset())):
                     report.exempt("hex run is a digest or low-entropy, not a token")
                     continue
             matched = True
