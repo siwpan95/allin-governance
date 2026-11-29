@@ -1,5 +1,25 @@
 # 变更记录
 
+## 2.5.20 — 2026-11-29
+
+### `projects add` 支持兄弟目录（写新人指南时实测撞到的第一个崩溃）
+
+按读者视角实测：`projects add ../another-repo`——也就是「把隔壁那个仓也纳进来」，**整条命令 traceback**：
+
+```text
+ValueError: 'C:\...\use-demo-2' is not in the subpath of 'C:\...\use-demo'
+```
+
+根因：`add()` 用 `target.resolve().relative_to(root.resolve())` 求相对路径，成员在工作区根之外时抛 `ValueError`，且没有捕获。而并排布局恰恰是最常见的形态。
+
+- 改用 `os.path.relpath`：越界就如实写成 `../x`；
+- `check()` 本来就用 `root / rel` 拼路径，带 `..` 照常解析，无需改；
+- 新增 4 条测试（兄弟目录登记 / check 干净 / 未登记必报 / 幂等）。
+
+顺带把「没有 workspace.json 时只报缺清单」这条口径写进测试注释：那是「还没接入」，与「有清单但漏登记」是两种状态，不该混判。
+
+131 测试通过（+4；另 2 条既有失败与本改动无关——`test_scanner` 用裸 `import cli`，依赖从 `src/` 目录运行，属于测试布局旧账）。
+
 ## 2.5.19 — 2026-11-29
 
 ### g03 补 base64 面：能看见，但不拦（与 govrule `g03b` 对等）

@@ -104,7 +104,15 @@ def check(root: Path) -> list[str]:
 
 
 def add(root: Path, target: Path, name: str = "") -> dict:
-    rel = target.resolve().relative_to(root.resolve()).as_posix()
+    """登记一个成员仓。**允许兄弟目录**（``../other``）：并排布局是最常见的一种。
+
+    原实现用 ``relative_to``，成员在父目录之外时抛 ValueError（未捕获）——
+    实测 ``projects add ../sibling`` 整条命令 traceback，而这正是新人第一次会敲的命令。
+    改用 ``os.path.relpath``：越界就如实写成 ``../x``，`check()` 用 ``root / rel`` 照样解析。
+    """
+    import os
+
+    rel = Path(os.path.relpath(target.resolve(), root.resolve())).as_posix()
     data = load(root)
     for item in data["projects"]:
         if str(item.get("path", "")).replace("\\", "/").strip("/") == rel:
