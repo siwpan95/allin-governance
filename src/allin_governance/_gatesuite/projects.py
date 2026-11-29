@@ -53,6 +53,12 @@ def save(root: Path, data: dict) -> Path:
     return path
 
 
+#: 兄弟目录发现的上限：单仓模式顺带看一眼相邻目录是为了「并排布局不被静默跳过」
+#: （R11 实测：``projects check`` 对隔壁仓一言不发）。但发布区（几十个仓并排）不能
+#: 把每次 check 变成 77 条未登记轰炸——超过上限就给一条汇总。
+_SIBLING_DISCOVER_LIMIT = 8
+
+
 def _discover(root: Path) -> list[Path]:
     """候选根目录下「看起来是一个仓」的子目录（有 .git 或 .hg）。"""
     found: list[Path] = []
@@ -66,11 +72,45 @@ def _discover(root: Path) -> list[Path]:
     return found
 
 
+def _discover_siblings(root: Path) -> list[Path]:
+    """root 的**相邻**仓（父目录下、root 之外的直接子目录）。
+
+    并排布局（`repo-a`、`repo-b` 并排）是最常见的多仓形态，却不在任何
+    CANDIDATE_ROOTS 里——单仓模式对它静默，等于 R11 的缺口仍在。
+
+    两道闸把「好意发现」拦在不会帮倒忙的地方（均为实测踩到）：
+    * 父目录条目 > 64：那是存放区/发布区/临时目录，不是并排布局——
+      实测在 Temp 下扫出 32508 个「相邻仓」，每次 check 都轰炸；
+    * 发现的仓 > 上限：只可能是这类形态，完全静默（沉默比 77 条红更诚实）。
+    """
+    siblings_dir = root.parent
+    try:
+        children = list(siblings_dir.iterdir())
+    except OSError:
+        return []
+    if len(children) > 64:
+        return []
+    out: list[Path] = []
+    for child in sorted(children):
+        if child == root or not child.is_dir():
+            continue
+        if (child / ".git").exists() or (child / ".hg").exists():
+            out.append(child)
+    return out
+
+
 def check(root: Path) -> list[str]:
     """返回问题列表；空列表即通过。"""
     problems: list[str] = []
+    found = _discover_siblings(root)
+    siblings = found if len(found) <= _SIBLING_DISCOVER_LIMIT else []
     if not manifest_path(root).is_file():
-        return [f"缺少 {MANIFEST}：工作区没有任何成员声明（先跑 projects add）"]
+        hint = f"缺少 {MANIFEST}：工作区没有任何成员声明（先跑 projects add）"
+        if siblings:
+            shown = ", ".join(f"../{p.name}" for p in siblings)
+            hint += (f"；另发现 {len(siblings)} 个相邻仓未纳管：{shown} "
+                     "（要不要管由你定：加进清单才会被门禁看见）")
+        return [hint]
     data = load(root)
     projects = data.get("projects") or []
     if not isinstance(projects, list):
@@ -100,6 +140,10 @@ def check(root: Path) -> list[str]:
         rel = found.as_posix()
         if rel not in declared:
             problems.append(f"有仓但未登记：{rel}（它不会被任何判据看见）")
+    for child in siblings:
+        rel = f"../{child.name}"
+        if rel not in declared:
+            problems.append(f"相邻仓未登记：{rel}（登记：projects.py add {rel}）")
     return problems
 
 

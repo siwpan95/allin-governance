@@ -57,7 +57,7 @@ allin-governance --version
 allin-governance facts measure          # 换机第一件事：这台机器长什么样
 ```
 
-当前版本 `2.5.23`（唯一事实源是仓根 `VERSION`；此行与它不一致时 `scripts/release_preflight.py` 判红）。
+当前版本 `2.5.24`（唯一事实源是仓根 `VERSION`；此行与它不一致时 `scripts/release_preflight.py` 判红）。
 
 运行时零第三方依赖——治理工具要能在「一台什么都没装的机器」上跑起来。
 

@@ -17,7 +17,9 @@ Checks:
   a generated schema just over 2 MB, so 5 MiB leaves real headroom.
 * ``archive``     -- a tracked ``archive``/``archived`` directory outside the
   upstream-governed Agent Notes carries a README or MANIFEST naming what it holds.
-* ``boundary``    -- the **C layer** of the three-layer split (公共核 / 事实源 /
+* ``boundary``    -- 派生索引与运行产物所在的机器区（使用者视角：**删掉会自动重建**的
+   文件，例如渲染缓存与派生索引；不该进版本库，见 boundary 命中的下一步命令）
+   （维护者视角：三层划分里属于机器/派生那一层，the **C layer** of the three-layer split (公共核 / 事实源 /
   运行产物) stays out of the index. Those trees are rebuildable by definition
   (scan output, derived DBs, portal tokens, gate run logs), so indexing them buys
   nothing and costs a permanent source of meaningless diffs.
@@ -180,8 +182,10 @@ def scan(root: Path, *, limit: int = BIG_BLOB_LIMIT) -> Report:
         if boundary:
             report.block(
                 "boundary", path, 0,
-                f"C 层运行产物被索引（{boundary}）：删掉即重生，不该入库。"
-                "若它其实是事实源，说明该挪到 B/B' 那一侧，而不是留在产物目录里",
+                f"运行产物被当作源码提交了（{boundary}）：它删掉后系统会自动重建，"
+                "入库只会制造永远对不上的账。"
+                f"下一步：git rm --cached \"{path}\" 并把 \"{path}\" 加进 .gitignore；"
+                "确属需要人工维护的源文件，请挪出产物目录",
             )
             continue
         if size > limit:

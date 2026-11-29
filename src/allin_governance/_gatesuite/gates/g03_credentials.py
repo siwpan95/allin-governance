@@ -11,8 +11,9 @@ Three faces are judged, because all three have already leaked in practice:
 * **machine-local plaintext files** (2026-11-01) -- a PAT lying in a ``.txt`` on the
   desktop or in the workspace root never reaches the repository, yet it is exactly
   as exposed. The gate does not move credentials for anyone; it makes the red line
-  mechanical: report it, then the credential goes into a managed store
-  (this machine: ``~/.dsvault``, DPAPI-sealed) and the plaintext goes away.
+  mechanical: report it, and YOU move the credential into a managed secret store
+  (on the author's machine this happens to be ``~/.dsvault``) and delete the plaintext.
+  The directory name is deployment-specific; the discipline is not.
 
 Placeholder discipline is what keeps this gate believable: a documented value
 such as ``<GITEE_TOKEN>``, ``${API_KEY}``, ``your-token-here`` or ``redacted`` is
@@ -250,8 +251,9 @@ CONFIG_CREDENTIAL = re.compile(r"https?://[^/\s:@]+:[^/\s@]{6,}@")
 #
 # 前两面只管「进了仓的」与「.git/config 里的」；**机器上的明文文件**（桌面、工作区根、
 # 用户目录）同样会泄密 —— 实测本机就有一份明文 PAT 躺在工作区根的 `.txt` 里。
-# 处置：本门禁**不替人搬凭据**，只把红线机械化：**发现了就报红**，逼人把它收进受管库
-# （本机 `~/.dsvault`，DPAPI 信封加密）再删明文。
+# 处置：本门禁**不替人搬凭据**，只把红线机械化：**发现了就报红**，逼人把它移进
+# 受管的密文存储（本机是 `~/.dsvault`，目录名随部署而定）再删明文——具体搬去哪
+# 是你的决定，门禁只负责保证「明文不在工作区」。
 
 #: 用户常见落点（递归到第 2 层）
 MACHINE_USER_DIRS = ("Desktop", "Documents", "Downloads")
