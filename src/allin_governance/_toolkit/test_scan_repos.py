@@ -23,10 +23,16 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# 子进程输出编码显式钉成 UTF-8（2026-12-01 实测：干净的 Windows VM 默认代码页 936，
+# 本文件 5 处 subprocess.run(..., encoding="utf-8") 会解到 GBK 字节 → json.loads 失败。
+# 测试不该依赖宿主代码页；**强制**覆盖（setdefault 在外部已设 GBK 时无效）。
+os.environ["PYTHONIOENCODING"] = "utf-8"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
