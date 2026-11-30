@@ -20,6 +20,8 @@ def _make_root(base: Path, *, git: bool = False) -> Path:
     root = base / "allin"
     for name in PROBE:
         (root / name).mkdir(parents=True, exist_ok=True)
+    # 唯一文件标记（只有真 allin 才有；govrule/agent 的目录三元组相同）
+    (root / "facts" / "facts.json").write_text("{}", encoding="utf-8")
     if git:
         (root / ".git").mkdir()
     return root
@@ -85,3 +87,28 @@ def test_gate_repo_root_refuses_to_guess(tmp_path, monkeypatch):
     monkeypatch.chdir(blank)
     with pytest.raises(govlib.GateError):
         govlib.repo_root()
+
+
+def test_same_dir_triplet_without_allin_markers_is_not_root(tmp_path):
+    """govrule / agent 也有 docs+tools+facts，但没有 facts/facts.json 或 PORTFOLIO.md。
+
+    2026-12-01 加：PROBE 从四元组（含 preset）收窄为三元组后，必须靠唯一文件标记
+    保持判据能唯一识别 allin；否则 resolve_root 会把另外两个仓误认成消费仓根。
+    """
+    from allin_governance.consumer import is_consumer_root
+
+    fake = tmp_path / "govrule-like"
+    for name in PROBE:
+        (fake / name).mkdir(parents=True)
+    assert not is_consumer_root(fake), "缺唯一文件标记的目录不得被认成 allin 仓根"
+
+
+def test_allin_root_with_unique_marker_is_root(tmp_path):
+    """三元组 + facts/facts.json ⇒ 认作仓根（新判据的正向锁）。"""
+    from allin_governance.consumer import is_consumer_root
+
+    root = tmp_path / "allin"
+    for name in PROBE:
+        (root / name).mkdir(parents=True)
+    (root / "facts" / "facts.json").write_text("{}", encoding="utf-8")
+    assert is_consumer_root(root)

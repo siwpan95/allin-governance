@@ -24,8 +24,14 @@ import os
 import sys
 from pathlib import Path
 
-# 消费仓的四个特征目录，缺一不可（与 tools/facts 的 layout 同构）。
-PROBE = ("docs", "preset", "tools", "facts")
+# 消费仓的特征目录，缺一不可。
+# 2026-12-01：**移除 preset**。治理大脑（含 preset/allin）已于 2026-11-30 迁往 agent 仓，
+# allin 不再有 preset/ 目录。原 PROBE 四元组会把"新 clone 的 allin"判成非仓根
+# （宿主只因 git rm 留下的空目录侥幸通过，`git clean -fdx` 后即坏）。
+PROBE = ("docs", "tools", "facts")
+# 目录三元组不足以唯一识别 allin：govrule / agent 同样有 docs+tools+facts。
+# 加一个**只有 allin 才有**的文件标记，避免把另外两个仓误判成消费仓根。
+PROBE_FILES = ("facts/facts.json", "PORTFOLIO.md")
 ENV_VAR = "ALLIN_ROOT"
 
 _HINT = (
@@ -44,7 +50,9 @@ class ConsumerRootError(RuntimeError):
 
 
 def is_consumer_root(path: Path) -> bool:
-    return all((path / m).is_dir() for m in PROBE)
+    dirs_ok = all((path / m).is_dir() for m in PROBE)
+    files_ok = any((path / f).is_file() for f in PROBE_FILES)
+    return dirs_ok and files_ok
 
 
 def _walk_up(start: Path) -> Path | None:
