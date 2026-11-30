@@ -154,7 +154,7 @@ def selfcheck() -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=TITLE)
     parser.add_argument("--root", default=None, help="work tree to judge (default: discovered from this file)")
-    parser.add_argument("--rev", default="HEAD", help="commit to judge (default: HEAD)")
+    parser.add_argument("--rev", default=None, help="commit to judge (default: unpushed range upstream..HEAD; falls back to HEAD when no upstream)")
     parser.add_argument("--range", default=None, help="commit range A..B (overrides --rev)")
     parser.add_argument("--quiet", action="store_true", help="print the summary line only")
     parser.add_argument("--selfcheck", action="store_true", help="inject fixtures and prove the gate works")
@@ -164,6 +164,26 @@ def main(argv: list[str]) -> int:
         return selfcheck()
 
     root = Path(args.root).resolve() if args.root else govlib.repo_root()
+
+    # 默认判「未推范围」而不是 HEAD（2026-12-01 修）。
+    # 门禁的本意是**推送前拦住**没有能力面证据的删除；判 HEAD 会把
+    # 「上一次提交的遗产」当成「本次要提交的东西」，形成死循环：
+    #   要提交 → 先过门禁 → 门禁判 HEAD（上一个含删除且无证据的 commit）→ 红 → 提交不了。
+    # 实测现场：09572eeb（大脑迁移删 16 路径、message 无对照表）已推送，
+    # 之后每一次提交都被它拦死，只能靠 --no-verify 或写 baseline 才出得来。
+    # 已推送的历史属于既成事实，该由 baseline 或补证据单独清偿，不该永久阻塞新提交。
+    if not args.rev and not args.range:
+        upstream = ""
+        try:
+            upstream = govlib.run_git(
+                ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], root, check=False
+            ).strip()
+        except Exception:  # noqa: BLE001  (无 upstream / 非 git 仓都退化为 HEAD)
+            upstream = ""
+        if upstream:
+            args.range = f"{upstream}..HEAD"
+        else:
+            args.rev = "HEAD"
     baseline_path = Path(args.baseline) if args.baseline else govlib.GOVERNANCE_DIR / "baseline" / f"{GATE}.txt"
     report = scan(root, revision=args.rev, revision_range=args.range)
     baseline = Baseline(baseline_path)
