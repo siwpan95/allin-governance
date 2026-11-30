@@ -25,7 +25,7 @@ code:
 * every gate id any carrier names exists in ``governance/registry.json``, so no
   side can advertise a check that is not shipped;
 * **no carrier carries a machine drive path.** This is the gap that let a
-  stale ``G:\\...`` interpreter live inside SKILL.md: ``g01-paths`` treats
+  stale drive-absolute interpreter path live inside SKILL.md: ``g01-paths`` treats
   ``.md`` as report-only, so a drive letter in a Markdown carrier was reported
   but never blocked. URLs are stripped before the scan, so ``https://host`` is
   not mistaken for a path.
