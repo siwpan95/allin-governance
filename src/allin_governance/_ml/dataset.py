@@ -54,6 +54,9 @@ class Sample:
     label: str
     src: str          # 来源文件（相对路径，便于人工回查）
     date: str         # 条目日期，用于按时间切分
+    #: 训练权重（2026-12-01 加）。1.0 = 标签可信；低于 1 = 标签有竞争，降权。
+    #: 这是 APO「正负样本不对称」在监督学习里的对应物：不确定性高的样本不该主导梯度。
+    weight: float = 1.0
 
 
 def _strip_md(s: str) -> str:
@@ -179,6 +182,8 @@ def load_weak_supervised(docs_root: str | pathlib.Path) -> list[Sample]:
     if not (root / "规范").is_dir() and (root / "docs" / "规范").is_dir():
         root = root / "docs"
 
+    from .fallback import _TEXT_RULES  # 用于判断「几组规则同时命中」
+
     clf = RuleClassifier()
     out: list[Sample] = []
     for rel in _WEAK_DIRS:
@@ -197,5 +202,10 @@ def load_weak_supervised(docs_root: str | pathlib.Path) -> list[Sample]:
                 pred = clf._one(text)
                 if pred.label == "其他":
                     continue  # 规则没命中：不猜
-                out.append(Sample(text, pred.label, f"{rel}/{f.name}", mtime))
+                # 权重：几组规则同时命中 = 标签有竞争（既像判据又像台账），
+                # 该样本的「真值」本身不确定 —— 降权，不让它主导梯度。
+                # 这是 APO 的 DADS 思想在监督学习里的对应物：按不确定性分配约束强度。
+                groups = {lab for rx, lab, _w in _TEXT_RULES if rx.search(text)}
+                weight = 1.0 if len(groups) <= 1 else 0.6
+                out.append(Sample(text, pred.label, f"{rel}/{f.name}", mtime, weight))
     return out

@@ -111,7 +111,11 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
         for i in range(0, len(idx), batch_size):
             b = idx[i:i + batch_size]
             opt.zero_grad()
-            loss = F.cross_entropy(model(xtr[b]), ytr[b])
+            # 加权交叉熵（2026-12-01）：样本权重来自标签可信度。
+            # 等价于 APO 的「不对称」——高不确定样本的梯度被压低，不主导训练。
+            ce = F.cross_entropy(model(xtr[b]), ytr[b], reduction="none")
+            w = torch.tensor([train_s[j].weight for j in b], dtype=ce.dtype)
+            loss = (ce * w).mean()
             loss.backward()
             opt.step()
             total += float(loss) * len(b)
