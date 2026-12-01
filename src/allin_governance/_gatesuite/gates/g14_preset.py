@@ -143,63 +143,67 @@ def plugin_names(text: str) -> list[str]:
 def scan(root: Path, registry_path: Path, profile: Path | None = None) -> Report:
     """Judge the preset against the shipped declaration, the registry, and the profile."""
     report = Report(title=TITLE)
-    preset_path = root / PRESET
-    if not preset_path.is_file():
-        # 2026-12-01 大脑迁移（09572eeb「治理大脑整体迁往 agent 总入口」）：
-        # preset 的载体已迁到 agent 仓的 preset/allin/allin.patch.yml。
-        # 本仓没有它是**新布局的正常状态**，不是缺陷 —— 判红会让 allin 永远红。
-        # 但也不能判绿（那是假绿）：用 skip 并写清原因，让「没检查」与「检查通过」可分。
-        moved = root.parent / "agent" / PRESET
-        why = ("preset 已迁至 agent 仓（见 09572eeb 大脑迁移）"
-               + ("；实测位于 " + str(moved) if moved.is_file() else ""))
-        report.skip(f"preset-missing: {why}")
+    # 载体位置读声明（`tools/gate/carriers.yml`），不按约定猜 `../agent/...`。
+    # 2026-12-01 之前是猜的：大脑迁移把 preset 搬去 agent 仓后，猜不中 → 这条判据
+    # 从此全 skip（skip 不算 pass，但报表上看不出它在 skip）。改声明后，
+    # 「找不到」的理由变成「声明的那个位置不存在」——才能区分「搬家」与「真没了」。
+    from ..carriers import resolve as resolve_carrier
+
+    preset_path, why, entry = resolve_carrier(root, "preset-allin")
+    label = (entry or {}).get("path") or PRESET
+    if preset_path is None or not preset_path.is_file():
+        detail = why or f"声明的载体不存在：{label}（owner={(entry or {}).get('owner', '?')}）"
+        report.skip(f"preset-missing: {detail}")
         return report
     text = govlib.read_text(preset_path) or ""
     report.scanned += 1
 
     for declaration in REQUIRED_DECLARATIONS:
         if declaration not in text:
-            report.block("declaration", PRESET, 0, f"missing declaration: {declaration}")
+            report.block("declaration", label, 0, f"missing declaration: {declaration}")
 
     if BEGIN not in text or END not in text:
-        report.block("markers", PRESET, 0, "the governance block markers are not both present")
+        report.block("markers", label, 0, "the governance block markers are not both present")
         return report
     if text.index(BEGIN) > text.index(END):
-        report.block("markers", PRESET, 0, "the governance markers are out of order")
+        report.block("markers", label, 0, "the governance markers are out of order")
         return report
     block = text.split(BEGIN, 1)[1].split(END, 1)[0]
 
     for number, line in enumerate(block.splitlines(), start=1):
         if DRIVE_PATH.search(line):
-            report.block("machine-path", PRESET, number, line)
+            report.block("machine-path", label, number, line)
 
     for reference in REQUIRED_REFERENCES:
         # The allin preset names each reference inside the governance block as
         # `<仓根>/docs/...`, so match the bare path fragment (not a backtick-wrapped
         # token) and then confirm the file exists on disk.
         if reference not in block:
-            report.block("reference-text", PRESET, 0, f"the persona no longer names {reference}")
+            report.block("reference-text", label, 0, f"the persona no longer names {reference}")
         elif not (root / reference).is_file():
-            report.block("reference-missing", PRESET, 0, f"{reference} is named but does not exist")
+            report.block("reference-missing", label, 0, f"{reference} is named but does not exist")
 
     registry = json.loads(registry_path.read_text(encoding="utf-8"))
     registered = {str(entry.get("id")) for entry in registry.get("gates", []) if isinstance(entry, dict)}
     for identifier in sorted(set(GATE_ID.findall(block))):
         if identifier not in registered:
-            report.block("unknown-gate", PRESET, 0, f"the persona names {identifier}, which is not registered")
+            report.block("unknown-gate", label, 0, f"the persona names {identifier}, which is not registered")
 
-    shipped_path = root / SHIPPED
-    if not shipped_path.is_file():
-        report.skip("shipped preset not present; capability drift unchecked", 1)
+    # 参照份（shipped）同样走声明：它随能力层出厂，位置也搬过家。
+    shipped_path, shipped_why, shipped_entry = resolve_carrier(root, "preset-allin-shipped")
+    if shipped_path is None or not shipped_path.is_file():
+        report.skip("shipped preset not present; capability drift unchecked"
+                    + ("" if not shipped_why else f"（{shipped_why}）"), 1)
         if profile is not None:
             profile_findings(profile, report)
         return report
+    shipped_label = (shipped_entry or {}).get("path") or SHIPPED
     shipped = plugin_names(govlib.read_text(shipped_path) or "")
     current = plugin_names(text)
     if not shipped or not current:
         report.skip("no plugin names extracted; drift unchecked", 1)
     elif shipped != current:
-        report.block("capability-drift", PRESET, 0,
+        report.block("capability-drift", label, 0,
                      f"plugin sequence differs from the shipped preset ({len(current)} vs {len(shipped)} entries); "
                      "replay the patch as documented in governance/preset/README.md")
     else:
@@ -246,7 +250,26 @@ def selfcheck() -> int:
                "            name: '@deepseek-ai/dsh-agent-instructions'\n")
 
     def preset_files(preset_text: str) -> dict[str, str]:
-        """A mountable in-repo preset, its referenced docs, the registry, and the shipped copy."""
+        """A mountable in-repo preset, its referenced docs, the registry, and the shipped copy.
+
+        2026-12-01：载体位置改读 `tools/gate/carriers.yml` 后，夹具必须一起给声明，
+        否则判据在第一步就 skip —— 自检当时立刻抓到「注入的坏样本一条都没抓住」
+        （caught 0）。夹具里的载体在本仓内，所以用 `scope: repo`。
+        """
+        carriers = (
+            "version: 1\n"
+            "carriers:\n"
+            "  - id: preset-allin\n"
+            "    owner: agent\n"
+            "    scope: repo\n"
+            "    path: preset/allin/allin.patch.yml\n"
+            "    role: active\n"
+            "  - id: preset-allin-shipped\n"
+            "    owner: allin-governance\n"
+            "    scope: repo\n"
+            f"    path: {SHIPPED}\n"
+            "    role: shipped\n"
+        )
         return {
             "preset/allin/allin.patch.yml": preset_text,
             "docs/INDEX.md": "# index\n",
@@ -254,6 +277,7 @@ def selfcheck() -> int:
             "docs/规范/SPEC-002-协作工作流程.md": "# spec\n",
             "docs/事实源/机器分区索引.md": "# facts\n",
             "tools/gate/governance/registry.json": json.dumps(registry),
+            "tools/gate/carriers.yml": carriers,
             SHIPPED: shipped,
         }
 
