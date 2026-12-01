@@ -1,0 +1,71 @@
+name: github-release
+
+# 为什么需要这条（2026-12-01）：
+#   本机（@SIWPAN）`api.github.com` 不可达（curl 回 000），所以 2.5.28 那次只能建 Gitee
+#   发行版，GitHub 侧只剩一个 tag。手动补 = 依赖「那台机器的网络恰好通」，
+#   而这正是我们家反复栽的跟头（发版步骤依赖操作者所在环境的偶然条件）。
+#
+#   解法不是「找个能上 GitHub 的代理」，而是**把这一步搬进 GitHub 自己的执行环境**：
+#   推 tag 触发，runner 侧有网、有 GITHUB_TOKEN。于是「建 GitHub Release」从
+#   「人+网络」变成「tag 的副作用」，与本地网络无关。
+#
+# 与 release.yml 的分工：那条是**验证**（双产物各自装一次），这条是**发布**。
+# 两者都从同一份 CHANGELOG 取人读说明，不另写一份。
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:        # 允许对历史 tag 补建（网络恢复后从网页点一下）
+
+permissions:
+  contents: write           # 建发行版 + 挂附件所需的最小权限
+
+jobs:
+  release:
+    name: 建 GitHub Release 并挂双产物
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: 构建双产物（与本地同一条命令）
+        run: |
+          python -m pip install --quiet --upgrade pip build
+          python -m build
+
+      - name: 从 CHANGELOG 取本版小节作为发行说明
+        # 找不到对应小节就退化成一行，不编造内容——发行说明宁可短，不要假
+        run: |
+          python - "$GITHUB_REF_NAME" <<'PY'
+          import re, sys, pathlib
+          tag = sys.argv[1]
+          ver = tag.lstrip("vV")
+          cl = pathlib.Path("CHANGELOG.md")
+          text = cl.read_text(encoding="utf-8") if cl.is_file() else ""
+          m = re.search(rf"^## {re.escape(ver)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
+          body = m.group(1).strip() if m else f"版本 {ver}（CHANGELOG 无对应小节）"
+          pathlib.Path("notes.md").write_text(
+              f"# allin-governance {ver}\n\n{body}\n\n## 安装\n\n```\npip install allin-governance=={ver}\n```\n",
+              encoding="utf-8")
+          print(f"notes 行数：{len(body.splitlines())}")
+          PY
+
+      - name: 建发行版（gh 预装在 runner 上，无需第三方 action）
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 幂等：重复触发（tag 重推 / 手动补建）时，已存在就只补附件，不报错退出。
+          # 「一条命令在第二次运行时炸」是发版链路里最常见的隐雷。
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "发行版已存在，补挂产物"
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "allin-governance ${GITHUB_REF_NAME#v}" \
+              --notes-file notes.md \
+              --verify-tag
+          fi
