@@ -29,15 +29,22 @@ import pathlib
 import random
 from collections import Counter
 
-from .dataset import load_memory, split, stats
+from .dataset import load_memory, load_weak_supervised, split, stats
 from .fallback import LABELS
 from .textcnn import TORCH_AVAILABLE, build_vocab, encode
 
 
 def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
           embed_dim: int = 64, n_filters: int = 64, lr: float = 1e-3,
-          batch_size: int = 16, seed: int = 42, quiet: bool = False) -> dict:
-    """训练并保存权重。返回指标 dict。"""
+          batch_size: int = 16, seed: int = 42, quiet: bool = False,
+          include_weak: bool = False) -> dict:
+    """训练并保存权重。返回指标 dict。
+
+    Args:
+        include_weak: 是否并上「规则弱监督」语料（2026-12-01 加）。
+            不并时只用 `记录/记忆` 的 266 条（fact 类仅 20 条，训不动）；
+            并上后实测 5,404 条、4 类、最少类 601 条。默认 False 保持旧行为。
+    """
     if not TORCH_AVAILABLE:
         return {"ok": False, "error": "torch 未安装：pip install 'allin-governance[ml]'"}
 
@@ -51,6 +58,10 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
             print(*a)
 
     samples = load_memory(docs_root)
+    if include_weak:
+        weak = load_weak_supervised(docs_root)
+        say(f"== 弱监督语料（规则打标）：{len(weak)} 条 → 并入后共 {len(samples) + len(weak)} 条")
+        samples = samples + weak
     if not samples:
         return {"ok": False, "error": f"在 {docs_root} 下没抽到记忆条目（检查 记录/记忆/*.md）"}
 

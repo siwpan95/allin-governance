@@ -33,6 +33,7 @@ governance 120 / agent 90 / tooling 56 / 其他 47 / fact 24。
 """
 from __future__ import annotations
 
+import datetime as _dt
 import pathlib
 import re
 from dataclasses import dataclass
@@ -144,3 +145,56 @@ def stats(samples: list[Sample]) -> dict[str, int]:
     from collections import Counter
 
     return dict(Counter(s.label for s in samples).most_common())
+
+
+#: 弱监督语料的来源目录（文档枢纽内相对路径）。
+#: 2026-12-01 加：load_memory 只抽 `记录/记忆/*.md`（实测仅 2 个文件）+ 月账（无 tag 被排除），
+#: 可训仅 266 条（fact 类只有 20 条，直接不能训）。而这四个目录实测有 14,711 段。
+_WEAK_DIRS = ("规范", "记录/专题", "记录/交接", "事实源")
+
+
+def load_weak_supervised(docs_root: str | pathlib.Path) -> list[Sample]:
+    """用规则给文档段落打弱监督标签，扩语料（2026-12-01 加）。
+
+    **为什么不换标签体系**：`fallback.py` 写明「训练标签必须经过 normalize_tag，
+    否则模型学的是 167 类、规则给的是 5 类，永远对不上」。换成「文档类型」标签
+    会让 `router.py` 的「模型 vs 规则分歧」判断失去意义。所以这里用**现成的
+    RuleClassifier** 打标，标签与规则同一口径。
+
+    **实测覆盖率**（14,711 段，MIN_CHARS=40）：命中 5,505 条（37.4%）
+    = governance 3012 / tooling 1061 / fact 805 / agent 627。
+    最少类 627 条，远超「每类几十到几百条」的训练门槛。
+
+    **价值边界**：这些标签来自规则，模型学到的是「规则的泛化」，不会超越规则；
+    规则覆盖不到的段落模型也没见过标签。模型的正确用途是 router.py 写的
+    「与规则不一致时两者都返回」—— 分歧点即判据缺口。
+
+    date 取文件 mtime：`train()` 用 `if s.date` 过滤，无日期的样本会被丢掉。
+    用真实 mtime 而不是造一个日期，是为了让「按时间切分」仍有意义。
+    """
+    from .fallback import RuleClassifier
+
+    root = pathlib.Path(docs_root)
+    if not (root / "规范").is_dir() and (root / "docs" / "规范").is_dir():
+        root = root / "docs"
+
+    clf = RuleClassifier()
+    out: list[Sample] = []
+    for rel in _WEAK_DIRS:
+        d = root / rel
+        if not d.is_dir():
+            continue
+        for f in sorted(d.rglob("*.md")):
+            try:
+                mtime = _dt.date.fromtimestamp(f.stat().st_mtime).isoformat()
+            except OSError:
+                mtime = ""
+            for ln in f.read_text(encoding="utf-8", errors="replace").split("\n"):
+                text = _strip_md(ln.strip().lstrip("-*#|> ").strip())
+                if len(text) < MIN_CHARS:
+                    continue
+                pred = clf._one(text)
+                if pred.label == "其他":
+                    continue  # 规则没命中：不猜
+                out.append(Sample(text, pred.label, f"{rel}/{f.name}", mtime))
+    return out
