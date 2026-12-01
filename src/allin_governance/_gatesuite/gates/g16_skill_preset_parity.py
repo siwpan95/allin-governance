@@ -152,13 +152,24 @@ def run(root: str, args: argparse.Namespace) -> Report:
         sides[name] = None
         path = Path(root) / rel
         if not path.is_file():
-            # 2026-12-01 大脑迁移：preset / skill 两类载体已迁到 agent 仓。
-            # 本仓缺它们是新布局的正常状态；skip 并写清原因，不判红也不判绿。
-            moved = Path(root).parent / "agent" / rel
-            why = (f"{name} 载体已迁至 agent 仓（见 09572eeb 大脑迁移）"
-                   + ("；实测位于 " + str(moved) if moved.is_file() else ""))
-            report.skip(f"carrier-missing({rel}): {why}")
-            continue
+            # 2026-12-01 大脑迁移：preset / skill 两类载体已迁到 agent 仓。三分，不二分：
+            #   1) 迁移后位置**有**文件 → 就用它（这才是迁移后的正常路径，判据照样活着）；
+            #   2) 迁移后的**仓在、载体不在** → 真缺陷，判红（有人删了载体）；
+            #   3) 迁移后的**仓也不在** → 单仓检出，skip（合法状态，但不判绿）。
+            # 以前的实现一律 skip：迁移一发生，这条判据就**再也不判**了，
+            # 而报表上看不出它在 skip 还是在通过（自检因此少抓两条，g00 直接报红）。
+            moved_repo = Path(root).parent / "agent"
+            moved = moved_repo / rel
+            if moved.is_file():
+                path = moved
+            elif moved_repo.is_dir():
+                report.block("carrier-missing", rel, 0,
+                             f"{name} 载体仓存在但载体缺失：{moved}（迁移后位置应有它）")
+                continue
+            else:
+                report.skip(f"carrier-missing({rel}): {name} 载体在 agent 仓"
+                            f"（见 09572eeb 大脑迁移），本机没有该仓 → 无法判")
+                continue
         text = carrier_text(path)
         if text is None:
             report.block("carrier-unreadable", rel, 0, f"{name} carrier is not readable UTF-8 text")
@@ -220,7 +231,17 @@ FIXTURE_REGISTRY = {
 
 
 def build_fixture(kind: str, base: str) -> str:
-    """Write a three-carrier fixture; ``kind`` selects the injected defect."""
+    """Write a three-carrier fixture; ``kind`` selects the injected defect.
+
+    2026-12-01 起夹具要反映**迁移后的布局**：被判仓是 `<base>/repo`，载体在
+    兄弟仓 `<base>/agent/<rel>`（判据按 `Path(root).parent / "agent"` 找）。
+    以前夹具把载体写在被判仓里，迁移逻辑一上就直接 skip —— 两个 `*-missing`
+    用例因此永远抓不到（自检少抓 2 条，g00 报「no SELFCHECK summary / exited 1」）。
+
+    返回**被判仓根**（调用方用它跑 `run()`），不再让调用方猜。
+    """
+    repo = Path(base) / "repo"
+    moved_repo = Path(base) / "agent"
     skill_body = "\n".join([
         "# skill",
         "run `npm run check:governance`",
@@ -256,17 +277,18 @@ def build_fixture(kind: str, base: str) -> str:
             MARKER_END_LINE, "root: " + ("D" + ":/projects/allin") + "\n" + MARKER_END_LINE)
 
     bodies = {"skill": skill_body, "preset": preset_body, "agent": agent_body}
+    moved_repo.mkdir(parents=True, exist_ok=True)      # 兄弟仓必须在（否则是「单仓检出」= skip）
     for name, rel, _mode in CARRIERS:
         if kind == f"{name}-missing":
-            continue
-        path = Path(base) / rel
+            continue                                   # 仓在、载体不在 → 判据应判红
+        path = moved_repo / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(bodies[name] + "\n", encoding="utf-8", newline="\n")
 
-    registry_path = Path(base) / "tools" / "gate" / "governance" / "registry.json"
+    registry_path = repo / "tools" / "gate" / "governance" / "registry.json"
     registry_path.parent.mkdir(parents=True, exist_ok=True)
     registry_path.write_text(json.dumps(FIXTURE_REGISTRY, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return base
+    return str(repo)
 
 
 SELFCHECK_CASES = [
@@ -287,9 +309,9 @@ def selfcheck() -> int:
     for kind, _desc, expect_clean in SELFCHECK_CASES:
         tmp = tempfile.mkdtemp(prefix="g16-parity-")
         try:
-            build_fixture(kind, tmp)
+            root = build_fixture(kind, tmp)   # 返回被判仓根（载体在兄弟仓）
             args = argparse.Namespace(quiet=True, list_all=False)
-            report = run(tmp, args)
+            report = run(root, args)
             flagged = bool(report.findings)
             if expect_clean:
                 if flagged:

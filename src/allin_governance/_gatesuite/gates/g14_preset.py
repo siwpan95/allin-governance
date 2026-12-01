@@ -28,7 +28,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "runtime"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))   # _gatesuite：carriers 在这一层
 
+import carriers  # noqa: E402  (path is fixed up immediately above)
 import govlib  # noqa: E402  (path is fixed up immediately above)
 from govlib import EXIT_BLOCKING, EXIT_OK, Report  # noqa: E402
 
@@ -147,9 +149,12 @@ def scan(root: Path, registry_path: Path, profile: Path | None = None) -> Report
     # 2026-12-01 之前是猜的：大脑迁移把 preset 搬去 agent 仓后，猜不中 → 这条判据
     # 从此全 skip（skip 不算 pass，但报表上看不出它在 skip）。改声明后，
     # 「找不到」的理由变成「声明的那个位置不存在」——才能区分「搬家」与「真没了」。
-    from ..carriers import resolve as resolve_carrier
-
-    preset_path, why, entry = resolve_carrier(root, "preset-allin")
+    #
+    # 注意导入方式：本套件的门禁都被 g00 以 `python gates/x.py` 直接跑，
+    # 没有包上下文。`from ..carriers import` 只在 `-m` 下成立，脚本模式会
+    # ImportError —— 实测把 g14 的自检直接打断（g00 报「no SELFCHECK summary」）。
+    # 所以沿用套件既有惯例：sys.path 注入 + 平铺导入。
+    preset_path, why, entry = carriers.resolve(root, "preset-allin")
     label = (entry or {}).get("path") or PRESET
     if preset_path is None or not preset_path.is_file():
         detail = why or f"声明的载体不存在：{label}（owner={(entry or {}).get('owner', '?')}）"
@@ -190,7 +195,7 @@ def scan(root: Path, registry_path: Path, profile: Path | None = None) -> Report
             report.block("unknown-gate", label, 0, f"the persona names {identifier}, which is not registered")
 
     # 参照份（shipped）同样走声明：它随能力层出厂，位置也搬过家。
-    shipped_path, shipped_why, shipped_entry = resolve_carrier(root, "preset-allin-shipped")
+    shipped_path, shipped_why, shipped_entry = carriers.resolve(root, "preset-allin-shipped")
     if shipped_path is None or not shipped_path.is_file():
         report.skip("shipped preset not present; capability drift unchecked"
                     + ("" if not shipped_why else f"（{shipped_why}）"), 1)

@@ -7,6 +7,7 @@
       "id": "g00-meta",
       "title": "gate contract self-verification",
       "script": "governance/gates/g00_meta.py",
+      "scan": false,
       "tier": "P0",
       "rules": [
         "debug-30",
@@ -30,6 +31,7 @@
       "id": "g01-paths",
       "title": "machine-specific absolute paths",
       "script": "governance/gates/g01_paths.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "iron-5",
@@ -71,6 +73,7 @@
       "id": "g03-credentials",
       "title": "no credentials in tracked content or git config",
       "script": "governance/gates/g03_credentials.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "iron-0",
@@ -95,6 +98,7 @@
       "id": "g04-push-evidence",
       "title": "push readiness from authoritative remote evidence",
       "script": "governance/gates/g04_push_evidence.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "iron-3",
@@ -122,6 +126,7 @@
       "id": "g05-hygiene",
       "title": "repository hygiene on the tracked surface",
       "script": "governance/gates/g05_hygiene.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "iron-0",
@@ -155,6 +160,7 @@
       "id": "g06-numbering",
       "title": "numbering contracts (series continuity, pair equality)",
       "script": "governance/gates/g06_numbering.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "debug-45",
@@ -191,6 +197,7 @@
       "id": "g07-doc-freshness",
       "title": "declared fact sources carry a time point",
       "script": "governance/gates/g07_doc_freshness.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "debug-57",
@@ -213,6 +220,7 @@
       "id": "g08-deletion-evidence",
       "title": "deletions carry capability-surface evidence",
       "script": "governance/gates/g08_deletion_evidence.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "retirement-three-checks",
@@ -235,6 +243,7 @@
       "id": "g09-python-hygiene",
       "title": "Python encoding, escape, and console discipline",
       "script": "governance/gates/g09_python_hygiene.py",
+      "scan": true,
       "tier": "P1",
       "rules": [
         "debug-35",
@@ -265,6 +274,7 @@
       "id": "g10-failloud-probe",
       "title": "gates refuse an unusable input loudly",
       "script": "governance/gates/g10_failloud_probe.py",
+      "scan": false,
       "tier": "P1",
       "rules": [
         "ops-E1",
@@ -288,6 +298,7 @@
       "id": "g11-undef-names",
       "title": "no name is loaded without being defined",
       "script": "governance/gates/g11_undef_names.py",
+      "scan": true,
       "tier": "P1",
       "rules": [
         "debug-32",
@@ -317,6 +328,7 @@
       "id": "g12-integrity",
       "title": "the object store reads and HEAD resolves",
       "script": "governance/gates/g12_integrity.py",
+      "scan": true,
       "tier": "P1",
       "rules": [
         "debug-51",
@@ -339,6 +351,7 @@
       "id": "g13-docs-only",
       "title": "the docs tree holds documents",
       "script": "governance/gates/g13_docs_only.py",
+      "scan": true,
       "tier": "P1",
       "rules": [
         "ops-D1",
@@ -364,6 +377,7 @@
       "id": "g14-preset",
       "title": "the preset stays mountable and honest",
       "script": "governance/gates/g14_preset.py",
+      "scan": true,
       "tier": "P0",
       "rules": [
         "iron-5",
@@ -391,6 +405,7 @@
       "id": "g15-docs-contract",
       "title": "docs hub index contract (adoption-based)",
       "script": "governance/gates/g15_docs_contract.py",
+      "scan": false,
       "tier": "P1",
       "rules": [
         "spec-005",
@@ -423,6 +438,7 @@
       "id": "g16-skill-preset-parity",
       "title": "every governance carrier says the same thing",
       "script": "governance/gates/g16_skill_preset_parity.py",
+      "scan": false,
       "tier": "P0",
       "rules": [
         "iron-1",
@@ -451,6 +467,7 @@
       "id": "g17-registry",
       "title": "the project registry is complete and knows its lifecycle",
       "script": "governance/gates/g17_registry.py",
+      "scan": false,
       "tier": "P0",
       "rules": [
         "ops-G5",
@@ -477,6 +494,7 @@
       "id": "g18-exceptions",
       "title": "accepted risk is registered, reasoned, and expires",
       "script": "governance/gates/g18_exceptions.py",
+      "scan": false,
       "tier": "P0",
       "rules": [
         "ops-G5",
@@ -499,6 +517,7 @@
       "id": "g19-docs-refs",
       "title": "documentation claims resolve to something that exists",
       "script": "governance/gates/g19_docs_refs.py",
+      "scan": false,
       "tier": "P1",
       "rules": [
         "ops-G5",
@@ -532,6 +551,7 @@
       "id": "g20-facts",
       "title": "machine fact sources still match reality",
       "script": "governance/gates/g20_facts.py",
+      "scan": true,
       "tier": "P1",
       "rules": [
         "debug-57",
