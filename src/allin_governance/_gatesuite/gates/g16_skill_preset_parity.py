@@ -152,8 +152,12 @@ def run(root: str, args: argparse.Namespace) -> Report:
         sides[name] = None
         path = Path(root) / rel
         if not path.is_file():
-            report.block("carrier-missing", rel, 0,
-                         f"{name} carrier is missing; the governance facts have no {name} home")
+            # 2026-12-01 大脑迁移：preset / skill 两类载体已迁到 agent 仓。
+            # 本仓缺它们是新布局的正常状态；skip 并写清原因，不判红也不判绿。
+            moved = Path(root).parent / "agent" / rel
+            why = (f"{name} 载体已迁至 agent 仓（见 09572eeb 大脑迁移）"
+                   + ("；实测位于 " + str(moved) if moved.is_file() else ""))
+            report.skip(f"carrier-missing({rel}): {why}")
             continue
         text = carrier_text(path)
         if text is None:

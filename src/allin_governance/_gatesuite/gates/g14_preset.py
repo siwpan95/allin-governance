@@ -145,7 +145,14 @@ def scan(root: Path, registry_path: Path, profile: Path | None = None) -> Report
     report = Report(title=TITLE)
     preset_path = root / PRESET
     if not preset_path.is_file():
-        report.block("preset-missing", PRESET, 0, "the governance preset is not in the tree")
+        # 2026-12-01 大脑迁移（09572eeb「治理大脑整体迁往 agent 总入口」）：
+        # preset 的载体已迁到 agent 仓的 preset/allin/allin.patch.yml。
+        # 本仓没有它是**新布局的正常状态**，不是缺陷 —— 判红会让 allin 永远红。
+        # 但也不能判绿（那是假绿）：用 skip 并写清原因，让「没检查」与「检查通过」可分。
+        moved = root.parent / "agent" / PRESET
+        why = ("preset 已迁至 agent 仓（见 09572eeb 大脑迁移）"
+               + ("；实测位于 " + str(moved) if moved.is_file() else ""))
+        report.skip(f"preset-missing: {why}")
         return report
     text = govlib.read_text(preset_path) or ""
     report.scanned += 1
