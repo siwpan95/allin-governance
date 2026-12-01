@@ -123,6 +123,50 @@ else:  # torch 缺失时保留一个占位类，让 type 检查与文档不断�
 
 
 # ------------------------------------------------------------------ 分类器封装
+def ml_dir_candidates(docs_root: Path | None = None) -> list[Path]:
+    """权重目录候选，按优先序排列（2026-12-01 统一口径）。
+
+    ## 为什么需要这个函数
+
+    同一天里「权重放哪」有**四套口径**在并存：
+
+    | 谁 | 它以为的位置 |
+    | --- | --- |
+    | `ml train --out` 默认 | `./model.pt`（cwd） |
+    | 运行期 `_resolve_default_weights` | `cwd/.ml/current.json` 的 active |
+    | `ml check` | `<docs>/../.ml` |
+    | 重训提示 | `<ml_dir>/textcnn.pt` |
+
+    只要有一处对不上，表现都是**静默降级到规则**：模型明明训好了，链路里从来没被用过，
+    而输出只说「底座未就绪」。这类错不会报红，只会让「已训出的权重」白训 ——
+    所以位置必须收敛成一个函数，写、读、校验三处都问它。
+    """
+    import os as _os
+
+    out: list[Path] = []
+    env_dir = _os.environ.get("ALLIN_ML_DIR")
+    if env_dir:
+        out.append(Path(env_dir))
+    base = Path(docs_root) if docs_root else Path.cwd()
+    for cand in (base / ".ml", base.parent / ".ml", Path.cwd() / ".ml"):
+        if cand not in out:
+            out.append(cand)
+    return out
+
+
+def resolve_ml_dir(docs_root: Path | None = None) -> Path:
+    """第一个**真有 manifest** 的候选；都没有则返回首选（供报错指出「该放哪」）。
+
+    返回「存在的那个」而不是「猜的那个」：猜错的代价是静默降级，
+    而报错里给出首选路径，读的人知道下一步该建在哪。
+    """
+    cands = ml_dir_candidates(docs_root)
+    for d in cands:
+        if (d / "current.json").is_file():
+            return d
+    return cands[0]
+
+
 def _resolve_default_weights() -> Path | None:
     """未显式给权重时，按 manifest 解析「当前激活」的那一份（2026-12-01，R1-A）。
 
@@ -133,7 +177,8 @@ def _resolve_default_weights() -> Path | None:
 
     解析顺序：
       1. `ALLIN_ML_MODEL`（显式文件路径，最高优先，便于 CI/临时实验）
-      2. `ALLIN_ML_DIR` 或 cwd 下的 `.ml/current.json` 的 active
+      2. `resolve_ml_dir()`：`ALLIN_ML_DIR` → `<docs>/.ml` → `<docs>/../.ml` → `cwd/.ml`
+         中**第一个真有 manifest** 的，取它的 active
       3. 都拿不到 -> None（Router 会如实报「权重未找到」并全程规则降级）
     """
     import json as _json
@@ -144,23 +189,16 @@ def _resolve_default_weights() -> Path | None:
         p = Path(env_model)
         return p if p.is_file() else None
 
-    cands: list[Path] = []
-    env_dir = _os.environ.get("ALLIN_ML_DIR")
-    if env_dir:
-        cands.append(Path(env_dir))
-    cands.append(Path.cwd() / ".ml")
-    for d in cands:
-        mf = d / "current.json"
-        if not mf.is_file():
-            continue
-        try:
-            cur = _json.loads(mf.read_text(encoding="utf-8"))
-            w = d / str(cur.get("active") or "")
-            if w.is_file():
-                return w
-        except (OSError, ValueError):
-            continue
-    return None
+    d = resolve_ml_dir()
+    mf = d / "current.json"
+    if not mf.is_file():
+        return None
+    try:
+        cur = _json.loads(mf.read_text(encoding="utf-8"))
+        w = d / str(cur.get("active") or "")
+        return w if w.is_file() else None
+    except (OSError, ValueError):
+        return None
 
 
 class TextCNNClassifier:

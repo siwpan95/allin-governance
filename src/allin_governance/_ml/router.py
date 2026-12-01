@@ -75,7 +75,10 @@ class Router:
             return "底座被禁用（prefer_model=False）→ 全程规则降级"
         if not self._model.available():
             return f"底座未就绪（权重未找到：{self.model_path or '未指定'}）→ 全程规则降级"
-        return f"底座就绪：TextCNN @ {self.model_path}（阈值 {self.min_score}）"
+        # 报**解析后**的路径，不报入参：入参为 None 时才走 manifest 解析，
+        # 报 None 会出现「明明在用模型，却说 @ None」——报告与现实不符比不报更糟。
+        resolved = getattr(self._model, "model_path", None)
+        return f"底座就绪：TextCNN @ {resolved or self.model_path}（阈值 {self.min_score}）"
 
     # -- 推理
     def predict(self, texts: Sequence[str],

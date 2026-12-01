@@ -55,6 +55,13 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
 
     from .textcnn import TextCNN, tokenize
 
+    # 写入方自己建目录：默认输出已改到 `<docs>/.ml/`，新机上该目录还不存在，
+    # 「写入方假设读者已经把目录建好」是最常见的一种脆（2026-12-01 统一口径时补）。
+    try:
+        pathlib.Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:  # noqa: BLE001  建不了就直说，别训练完才发现存不下
+        return {"ok": False, "error": f"无法创建输出目录 {pathlib.Path(out_path).parent}：{exc}"}
+
     def say(*a):
         if not quiet:
             print(*a)
@@ -157,22 +164,18 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
     # 语料在哪个 commit、规则在哪个 commit、超参、指标。
     # 依据是 ML 模型版本管理的通行做法「代码与文件分离 + 元数据完整」
     # （DVC/Git LFS 服务的是 GB 级权重；本模型 5.6MB，引入它们是过度设计）。
-    def _git_head(p):
-        try:
-            r = subprocess.run(["git", "-C", str(p), "rev-parse", "HEAD"],
-                               capture_output=True, text=True, timeout=10)
-            return r.stdout.strip() if r.returncode == 0 else ""
-        except (OSError, subprocess.SubprocessError):
-            return ""
-
     try:
+        from .stamps import stamps as _stamps
+
         _docs_root = pathlib.Path(docs_root).resolve()
-        _pkg_root = pathlib.Path(__file__).resolve().parents[3]  # src/allin_governance/_ml/train.py -> 仓根
+        # 指纹截在「改了就得重训」的路径上，不截在仓 HEAD 上（见 stamps.py 的实测理由）
+        _st = _stamps(_docs_root)
         _meta = {
             "trained_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
             "docs_root": str(_docs_root),
-            "docs_commit": _git_head(_docs_root.parent),
-            "rules_commit": _git_head(_pkg_root),
+            "docs_commit": _st["docs_commit"],
+            "rules_commit": _st["rules_commit"],
+            "probe": _st["probe"],
             "labels": list(labels),
             "hyperparams": {"epochs": epochs, "max_len": max_len, "embed_dim": embed_dim,
                             "n_filters": n_filters, "lr": lr, "batch_size": batch_size,
@@ -192,6 +195,10 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
     # 且新版本坏了没法回退。正解是 content-addressed 命名（带来源 commit），历史永不覆盖。
     # manifest（.ml/current.json）承担 gateway 的角色：调用方读它拿"当前激活哪个权重"，
     # 而不是硬编码文件名。
+    # 最终落盘路径：重命名后要说改后的名字。
+    # 以前固定打印 `out_path`，于是日志说「已存 textcnn.pt」，盘上却只有
+    # `textcnn-<docs8>-<rules8>.pt` ——**报告与实际不一致**，与 router 的 `@ None` 同一个毛病。
+    _final = pathlib.Path(out_path)
     try:
         _manifest = pathlib.Path(out_path).parent / "current.json"
         _was = {}
@@ -207,6 +214,8 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
         if pathlib.Path(out_path) != _versioned and pathlib.Path(out_path).is_file():
             pathlib.Path(out_path).replace(_versioned)
             say(f"== 权重按 content-addressed 命名：{_versioned.name}")
+        if _versioned.is_file():
+            _final = _versioned
         if _versioned != pathlib.Path(str(_versioned) + "") and not _versioned.is_file():
             # out_path 已是版本化名（调用方自己给对了）就不动
             pass
@@ -223,9 +232,9 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
         say(f"== manifest 已更新：{_manifest}（active={_cur['active']}）")
     except Exception as _exc:  # noqa: BLE001
         say(f"== [warn] manifest 写入失败（{_exc}）")
-    say(f"\n== 已存 {out_path}（val_acc={curve[-1]['val_acc']:.3f}，基线 {baseline:.3f}）")
+    say(f"\n== 已存 {_final}（val_acc={curve[-1]['val_acc']:.3f}，基线 {baseline:.3f}）")
 
-    return {"ok": True, "path": out_path, "labels": labels,
+    return {"ok": True, "path": str(_final), "labels": labels,
             "train": len(train_s), "val": len(val_s), "baseline": round(baseline, 4),
             "val_acc": curve[-1]["val_acc"], "curve": curve, "confusions": conf_rows[:8],
             "params": n_param, "vocab": len(vocab)}

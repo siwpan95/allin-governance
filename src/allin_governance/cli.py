@@ -490,7 +490,8 @@ def _cmd_ml(argv: list[str]) -> int:
 
     t1 = sub.add_parser("train", help="训练 TextCNN（需 torch）")
     t1.add_argument("--docs", default=".", help="文档枢纽根（含 记录/记忆/）")
-    t1.add_argument("--out", default="model.pt")
+    t1.add_argument("--out", default=None,
+                    help="权重输出路径（默认 <docs>/.ml/textcnn.pt；按 content-addressed 自动改名）")
     t1.add_argument("--epochs", type=int, default=8)
     t1.add_argument("--include-weak", action="store_true",
                     help="并入规则弱监督语料（文档段落打标；实测 266→5,913 条）")
@@ -521,7 +522,14 @@ def _cmd_ml(argv: list[str]) -> int:
         return 3
 
     if args.cmd == "train":
-        r = _tr.train(args.docs, args.out, epochs=args.epochs,
+        # 默认落到 `<docs>/.ml/`：与运行期（manifest 解析）和 `ml check` 同一口径。
+        # 以前默认 `./model.pt`，于是「训出来的权重」和「运行期去找的权重」是两个位置，
+        # 表现是静默降级——模型训好了却从没被用过，而输出只说「底座未就绪」。
+        from pathlib import Path as _Path
+
+        from allin_governance._ml.textcnn import resolve_ml_dir as _resolve_ml_dir
+        _out = args.out or str(_resolve_ml_dir(_Path(args.docs).resolve()) / "textcnn.pt")
+        r = _tr.train(args.docs, _out, epochs=args.epochs,
                       include_weak=getattr(args, "include_weak", False))
         return 0 if r.get("ok") else 1
     if args.cmd == "eval":
@@ -530,32 +538,30 @@ def _cmd_ml(argv: list[str]) -> int:
         return 0 if r.get("ok") else 1
     if args.cmd == "check":
         # 判据（调研给的触发条件三条）：
-        #   1. docs_commit 变了（语料更新）
-        #   2. rules_commit 变了（LABELS / _TEXT_RULES 变了）
+        #   1. docs_commit 变了（语料更新）—— 按 pathspec 截，不按整仓 HEAD
+        #   2. rules_commit 变了（LABELS / _TEXT_RULES 变了）—— 同上
         #   3. labels 与当前 LABELS 不一致（口径漂移 —— 必须重训，否则模型与规则对不上）
         import json as _j
-        import subprocess as _sp
         from pathlib import Path as _P
 
         from allin_governance._ml.fallback import LABELS as _L
 
-        def _head(path):
-            try:
-                r = _sp.run(["git", "-C", str(path), "rev-parse", "HEAD"],
-                            capture_output=True, text=True, timeout=10)
-                return r.stdout.strip() if r.returncode == 0 else ""
-            except (OSError, _sp.SubprocessError):
-                return ""
-
         docs = _P(args.docs).resolve()
-        ml_dir = _P(args.ml_dir) if args.ml_dir else (docs.parent / ".ml")
+        from allin_governance._ml.textcnn import ml_dir_candidates as _ml_cands
+        from allin_governance._ml.textcnn import resolve_ml_dir as _resolve_ml_dir
+        ml_dir = _P(args.ml_dir) if args.ml_dir else _resolve_ml_dir(docs)
         cur = ml_dir / "current.json"
         if not cur.is_file():
             print(f"[ml check] 无 manifest：{cur}")
+            print("  已找过：" + " / ".join(str(x) for x in _ml_cands(docs)))
             print("  权重尚未训练/未登记 -> 全程规则降级（这是合法状态，不是错）")
             return 0
         m = _j.loads(cur.read_text(encoding="utf-8"))
-        now_docs, now_rules = _head(docs.parent), _head(_P(__file__).resolve().parents[2])
+        # 与 train 同一把尺子（stamps）：只问「影响语料/规则的路径最后一次何时动的」。
+        # 以前这里用整仓 HEAD，于是删一个误建的空文件也会被判「需重训」——假触发。
+        from allin_governance._ml.stamps import stamps as _stamps
+        _now = _stamps(docs)
+        now_docs, now_rules = _now["docs_commit"], _now["rules_commit"]
         stale = []
         if m.get("docs_commit") and now_docs and m["docs_commit"] != now_docs:
             stale.append(f"docs：训练时 {m['docs_commit'][:8]} -> 现在 {now_docs[:8]}")
