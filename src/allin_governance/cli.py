@@ -492,10 +492,14 @@ def _cmd_ml(argv: list[str]) -> int:
     t1.add_argument("--docs", default=".", help="文档枢纽根（含 记录/记忆/）")
     t1.add_argument("--out", default="model.pt")
     t1.add_argument("--epochs", type=int, default=8)
+    t1.add_argument("--include-weak", action="store_true",
+                    help="并入规则弱监督语料（文档段落打标；实测 266→5,913 条）")
 
     t2 = sub.add_parser("eval", help="模型 vs 规则：准确率与一致率")
     t2.add_argument("--model", required=True)
     t2.add_argument("--docs", default=".")
+    t2.add_argument("--include-weak", action="store_true",
+                    help="与训练同口径：并入规则弱监督语料后再评估")
 
     t3 = sub.add_parser("route", help="对给定文本做路由（拿不准就走规则）")
     t3.add_argument("text", nargs="+")
@@ -512,10 +516,12 @@ def _cmd_ml(argv: list[str]) -> int:
         return 3
 
     if args.cmd == "train":
-        r = _tr.train(args.docs, args.out, epochs=args.epochs)
+        r = _tr.train(args.docs, args.out, epochs=args.epochs,
+                      include_weak=getattr(args, "include_weak", False))
         return 0 if r.get("ok") else 1
     if args.cmd == "eval":
-        r = _tr.evaluate(args.model, args.docs)
+        r = _tr.evaluate(args.model, args.docs,
+                         include_weak=getattr(args, "include_weak", False))
         return 0 if r.get("ok") else 1
     if args.cmd == "corpus":
         s = _ds.load_memory(args.docs)

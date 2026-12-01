@@ -153,7 +153,8 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
             "params": n_param, "vocab": len(vocab)}
 
 
-def evaluate(model_path: str, docs_root: str, quiet: bool = False) -> dict:
+def evaluate(model_path: str, docs_root: str, quiet: bool = False,
+             include_weak: bool = False) -> dict:
     """用已训权重在**全部可训样本**上跑一遍，报「模型 vs 规则」的一致率。
 
     一致率不是准确率 —— 它回答的是「底座和降级分歧多大」，
@@ -166,7 +167,12 @@ def evaluate(model_path: str, docs_root: str, quiet: bool = False) -> dict:
     from .fallback import RuleClassifier
     from .textcnn import TextCNNClassifier
 
-    samples = [s for s in load_memory(docs_root) if s.date]
+    # 2026-12-01：与 train 同口径支持弱监督语料；否则 eval 永远只测 266 条，
+    # 而模型是在 5,913 条上训的 —— 两者不是同一个分布，评估结论会误导。
+    all_samples = load_memory(docs_root)
+    if include_weak:
+        all_samples += load_weak_supervised(docs_root)
+    samples = [s for s in all_samples if s.date]
     clf = TextCNNClassifier(model_path)
     if not clf.available():
         return {"ok": False, "error": f"权重不可用：{model_path}"}
