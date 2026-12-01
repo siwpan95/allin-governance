@@ -20,7 +20,8 @@
 
 条目形如 `- **2026-11-25 00:15** [docs·判据递进] **标题**：正文`。
 `[tag]` 是写的时候人工标的 —— **天然监督信号**。
-359 条有 167 种 tag（平均每类 2 条，没法训），所以经 `normalize_tag` 归一到 5 类：
+359 条有 167 种 tag（平均每类 2 条，没法训），所以经 `normalize_tag` 归一到三分法
+（2026-12-01 起：criterion / behavior / ledger + 其他，旧 5 类的映射见 fallback._LEGACY_MAP）：
 governance 120 / agent 90 / tooling 56 / 其他 47 / fact 24。
 
 ## 已知局限（必须写在这里，不写就是骗人）

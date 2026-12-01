@@ -27,26 +27,66 @@ from typing import Sequence
 from .protocol import SOURCE_FALLBACK, Prediction, TextClassifier
 
 #: 类别名 —— **唯一口径**，TextCNN 的标签集合必须与它完全一致。
-#: 由 `docs/记录/记忆/` 的 167 种 tag 归一化而来（保留样本量 ≥20 的 4 类 + 其他）。
-LABELS: tuple[str, ...] = ("governance", "agent", "tooling", "fact", "其他")
+#:
+#: 2026-12-01 从 5 类改为三分法（全哥定：合并到 agent 类，另立三分法）。
+#: **为什么改**：原 5 类里 `governance` 与 `agent` 的边界被实测证明是模糊的 ——
+#: 303 条分歧里 98 条落在这一对（`agent≠governance`），混淆矩阵最大格也是
+#: `governance→agent 42`。两者都是「关于治理的工程经验」，区别只在「是判据还是行为」，
+#: 而关键词表分不出来。改按「这条知识**是什么**」重划：
+#:
+#: - `criterion` 判据：将来必须照它做（规范、门禁、契约、SPEC、硬边界）
+#: - `behavior`  行为：agent 怎么做（工具、脚本、流程、模型、巡检、复核）
+#: - `ledger`    台账：当前的值（事实源、registry、月账、盘位、检出台账）
+#:
+#: 旧 5 类到新三分的映射见 `_LEGACY_MAP`。
+LABELS: tuple[str, ...] = ("criterion", "behavior", "ledger", "其他")
+
+#: 旧 5 类 → 新三分。用于 `normalize_tag` 归一历史 tag。
+_LEGACY_MAP: dict[str, str] = {
+    "governance": "criterion",  # 旧 governance 的主体是判据/规范
+    "agent": "behavior",        # 旧 agent 的主体是行为/流程
+    "tooling": "behavior",      # 工具使用也是行为
+    "fact": "ledger",           # 旧 fact 就是台账
+}
+
 
 #: 关键词规则（降级实现）。每条 (正则, 类别, 权重)。
 #: 这些词是从 359 条记忆条目里**读出来**的高频判别词，不是凭空写的。
+#:
+#: **权重设计借鉴 APO 的不对称**（arXiv 2506.21655 的 DADS/STCR 思想）：
+#: 判据类用**更硬的词**（门禁/判据/契约，0.90）——它们几乎不会在别的语境出现；
+#: 行为类词更软（0.80）——「工具/脚本/流程」在任何工程叙述里都常见，判别力弱；
+#: 台账类靠**结构化名词**（registry/月账/盘位，0.85）——名词比动词更稳定。
+#: 这与 APO「正样本弱约束、负样本强惩罚」的方向相反但同源：**按判别力分配权重**，
+#: 而不是所有规则一律平等。
 def normalize_tag(raw: str) -> str:
-    """把 `[governance·判据]` 这类细分 tag 归一成本包的 5 类。
+    """把 `[governance·判据]` 这类细分 tag 归一成本包的三分法。
 
     与 `LABELS` 同一口径 —— **训练标签必须经过这个函数**，
-    否则模型学的是 167 类、规则给的是 5 类，永远对不上。
+    否则模型学的是 167 类、规则给的是 4 类，永远对不上。
+
+    2026-12-01：先看细类（`·` 之后）再看主类 —— `[governance·判据]` 的细类
+    「判据」比主类「governance」更有判别力；`[agent·台账]` 同理该判 ledger。
     """
-    head = raw.split("·")[0].strip().lower()
-    return head if head in LABELS else "其他"
+    parts = [p.strip().lower() for p in raw.split("·")]
+    head = parts[0] if parts else ""
+    if head in LABELS:
+        return head
+    detail = "·".join(parts[1:])
+    if re.search(r"判据|规范|门禁|契约|铁律", detail):
+        return "criterion"
+    if re.search(r"台账|事实|盘位|registry|月账|索引", detail):
+        return "ledger"
+    return _LEGACY_MAP.get(head, "其他")
 
 
 _TEXT_RULES: tuple[tuple[re.Pattern, str, float], ...] = (
-    (re.compile(r"门禁|判据|交接|治理|台账|黄金集|D\d\d|registry", re.I), "governance", 0.85),
-    (re.compile(r"agent|记忆|对话|提示词|模型|token|推理", re.I), "agent", 0.8),
-    (re.compile(r"脚本|工具|命令|管道|编码|shell|bash|pytest|构建", re.I), "tooling", 0.8),
-    (re.compile(r"盘符|磁盘|F 盘|G 盘|D 盘|hostname|本机|设备|检出", re.I), "fact", 0.75),
+    # 判据：将来必须照它做。用最硬的词，权重最高。
+    (re.compile(r"门禁|判据|契约|SPEC-\d|D\d\d|黄金集|硬边界|铁律|阻断", re.I), "criterion", 0.90),
+    # 行为：agent 怎么做。词面广、判别力弱，权重最低。
+    (re.compile(r"agent|工具|脚本|命令|管道|流程|提示词|模型|token|推理|巡检|复核|回滚|推送|构建", re.I), "behavior", 0.80),
+    # 台账：当前的值。结构化名词，权重居中。
+    (re.compile(r"台账|事实源|registry|月账|交接|盘位|hostname|检出|仓数|索引|磁盘|本机", re.I), "ledger", 0.85),
 )
 
 
