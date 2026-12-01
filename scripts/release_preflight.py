@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -220,12 +221,21 @@ def _venv_python(base: Path) -> Path:
 
 
 def install_and_smoke(result: Result, artifact: Path, label: str) -> None:
-    """与仓无关的 venv 里装这一个文件，再跑真实子命令。"""
+    """与仓无关的 venv 里装这一个文件，再跑真实子命令。
+
+    **必须剥掉 `PYTHONPATH`**（2026-12-01 实测的假红/假绿源头）：
+    文档说「与仓无关」，但只要环境里带着 `PYTHONPATH=.../src`（或仓内留着
+    `src/*.egg-info`），pip 会判定「requirement already satisfied」→ **rc=0 且什么都没装**，
+    而 smoke 跑的是**源码树**而不是产物。于是这条判据既可能假红（找不到入口点），
+    也可能假绿（子命令全过，但验的不是包）。
+    """
+    clean_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     with tempfile.TemporaryDirectory(prefix="governance-preflight-") as tmp:
         env_dir = Path(tmp) / "venv"
         venv.EnvBuilder(with_pip=True, clear=True).create(env_dir)
         python = _venv_python(env_dir)
-        install = run([str(python), "-m", "pip", "install", "--quiet", str(artifact)])
+        install = run([str(python), "-m", "pip", "install", "--quiet", str(artifact)],
+                      env=clean_env)
         if install.returncode != 0:
             tail = (install.stdout + install.stderr).strip().splitlines()[-6:]
             result.fail(f"{label} 可安装", " | ".join(tail)[:500])
@@ -239,7 +249,7 @@ def install_and_smoke(result: Result, artifact: Path, label: str) -> None:
 
         listing = run([str(python), "-c",
                        "from allin_governance.cli import SUBCOMMANDS;"
-                       "print(' '.join(sorted(SUBCOMMANDS)))"])
+                       "print(' '.join(sorted(SUBCOMMANDS)))"], env=clean_env)
         names = listing.stdout.strip().split() if listing.returncode == 0 else []
         if not names:
             head = (listing.stdout + listing.stderr).strip().splitlines()[-4:]
@@ -252,7 +262,8 @@ def install_and_smoke(result: Result, artifact: Path, label: str) -> None:
         scaffold.mkdir()
         smoke.append(("init 实跑", [str(cli), "init", "--dry-run", str(scaffold)]))
         for name, argv in smoke:
-            proc = run(argv)
+            # 同样剥 PYTHONPATH：入口点跑起来要导入**装好的包**，不是源码树
+            proc = run(argv, env=clean_env)
             if proc.returncode != 0:
                 tail = (proc.stdout + proc.stderr).strip().splitlines()[-4:]
                 result.fail(f"{label} 子命令 {name}",

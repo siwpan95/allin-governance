@@ -1,5 +1,43 @@
 # 变更记录
 
+## 2.5.28 — 2026-12-01
+
+### 判据的「位置、副作用、能力」三样都从猜测改成声明
+
+这一版没有新功能，全在修**同一种病**：判据依赖的东西「靠约定猜」，一搬家就静默退化——
+而 skip 不算 pass，报表上却看不出它为什么不判。
+
+**位置（载体声明）**。`g14` 用 `root.parent/"agent"` 猜 preset 位置，大脑迁移后猜不中，
+该判据从此全 skip。改为读 `tools/gate/carriers.yml`（`id/owner/path/scope/role`）：
+不猜、不静默（找不到时报**声明的位置**）、同 id 两条显式拒。`scope: publish|repo` 显式声明
+路径相对谁——不「两个都试」，两处都在时会静默选错。
+
+**副作用（effect 标签）**。新增 `_gatesuite/effects.py`：AST 扫每条判据的 `net` / `write`，
+并把「自检/临时目录里的写」单列为 `write_in_selfcheck`——否则「判据有没有改工作树」永远答不了。
+实测 20 条判据读路径只读 19 条，9 条写盘全在自检里。配套 `check_gate_effects.py`：
+**C5 扫描 ⊆ 声明**（漏登记即红）、**C6 net 判据不得进 pre-commit**（该层必须离线）。
+两个坑写成了测试：按模块根名判 `urllib` 会误伤凭据门禁（`urllib.parse` 是纯字符串解析）；
+按方法名认 `replace` 会 16/20 误报（`str.replace` 是纯函数）。
+
+**能力（scan 声明）**。`registry.json` 每条判据显式声明 `scan: true/false`（13/7），
+口径沿用本文件自己的 `scope_comment`——**缺省 = 未声明 = 不可判定**。
+配套 `check_gate_contract.py`（C7 漏声明 / C8 声明↔源码，后者用 AST 判模块级 `def scan(`，
+因为套件里有类的同名方法）。
+
+**顺带修的真 bug**：`g14` 的自检被 `from ..carriers import` 打断（门禁都被 `python gates/x.py`
+以脚本模式跑，没有包上下文，相对导入必炸）→ 改回 sys.path + 平铺导入；
+`g16` 早前被改成「载体缺失即 skip」，迁移后**再也不判**、两个 `*-missing` 夹具永远抓不到
+→ 三分取代二分（有文件→用它 / 仓在载体不在→判红 / 仓也不在→skip）；
+`g16` 的注册表定位改为「被判仓优先 + 套件兜底」（被判仓优先是为了让自检夹具仍能注入缺陷）。
+结果：`g00` 元判据 `blocking 2 → 0`；`g16` 从全 skip 变为 `scanned 3 / blocking 0 / skipped 0`。
+
+**ML**：权重位置与重训指纹各收口一处（`resolve_ml_dir()` 单点解析；`_ml/stamps.py`
+用 pathspec 限定的 last-commit 当指纹，不再拿整仓 HEAD——删个空文件也会被判「需重训」）；
+`ml check --json` 出规范值，发布预检改吃 JSON 而不是 parse 散文。
+
+**测试**：`_repocheck` 的两条既有红转绿（真因是 pytest 的 rootpath 把上一级插到
+`sys.path[0]`，`import cli` 抓到包内同名模块）——147 → **158 passed**。
+
 ## 2.5.24 — 2026-11-29
 
 ### R11 兄弟仓登记可见 + R12 remediation 去内部化
