@@ -24,9 +24,11 @@ allin-governance ml train --docs <文档枢纽> --out model.pt
 """
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import pathlib
 import random
+import subprocess
 from collections import Counter
 
 from .dataset import load_memory, load_weak_supervised, split, stats
@@ -149,6 +151,41 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
                      "final_val_acc": curve[-1]["val_acc"], "curve": curve,
                      "corpus": "docs/记录/记忆 + 各机月账（月账无 tag 不入训）"}}
     torch.save(blob, out_path)
+
+    # ---- 可复现元数据（2026-12-01 加）----
+    # 权重不进 git（可重训的派生物），但「它从哪来」必须能查：
+    # 语料在哪个 commit、规则在哪个 commit、超参、指标。
+    # 依据是 ML 模型版本管理的通行做法「代码与文件分离 + 元数据完整」
+    # （DVC/Git LFS 服务的是 GB 级权重；本模型 5.6MB，引入它们是过度设计）。
+    def _git_head(p):
+        try:
+            r = subprocess.run(["git", "-C", str(p), "rev-parse", "HEAD"],
+                               capture_output=True, text=True, timeout=10)
+            return r.stdout.strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    try:
+        _docs_root = pathlib.Path(docs_root).resolve()
+        _pkg_root = pathlib.Path(__file__).resolve().parents[3]  # src/allin_governance/_ml/train.py -> 仓根
+        _meta = {
+            "trained_at": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "docs_root": str(_docs_root),
+            "docs_commit": _git_head(_docs_root.parent),
+            "rules_commit": _git_head(_pkg_root),
+            "labels": list(labels),
+            "hyperparams": {"epochs": epochs, "max_len": max_len, "embed_dim": embed_dim,
+                            "n_filters": n_filters, "lr": lr, "batch_size": batch_size,
+                            "seed": seed, "include_weak": include_weak},
+            "corpus": {"train": len(train_s), "val": len(val_s)},
+            "metrics": {"val_acc": round(float(curve[-1]["val_acc"]), 4), "baseline": round(float(baseline), 4)},
+        }
+        pathlib.Path(str(out_path) + ".meta.json").write_text(
+            json.dumps(_meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        say(f"== 元数据 {out_path}.meta.json（docs={(_meta['docs_commit'] or 'n/a')[:8]} "
+            f"/ rules={(_meta['rules_commit'] or 'n/a')[:8]}）")
+    except Exception as _exc:  # noqa: BLE001  元数据失败不该让训练成果作废
+        say(f"== [warn] 元数据写入失败（{_exc}），权重仍可用")
     say(f"\n== 已存 {out_path}（val_acc={curve[-1]['val_acc']:.3f}，基线 {baseline:.3f}）")
 
     return {"ok": True, "path": out_path, "labels": labels,
