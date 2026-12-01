@@ -218,6 +218,32 @@ def install_and_smoke(result: Result, artifact: Path, label: str) -> None:
         result.ok(f"{label} 可安装", f"{len(names)} 个子命令 + init --dry-run 全部 exit 0")
 
 
+def check_ml_sync(result: Result, ml_root: Path) -> None:
+    """ML 权重是否与语料/规则同步（交接卷 §239.6 的结论落成判据）。
+
+    §239.6 定的口径是：**平时允许「需重训」，发布前必须同步**——因为记录本身也是语料，
+    「文档一提交就重训」是自指循环，永不收敛。所以这条判据属于发版前置，不属于日常门禁。
+
+    为什么是 opt-in（`--ml`）：权重是 gitignored 的本机派生物（`allin/.ml/`），多数机器上没有。
+    默认跑会得到一条「无 manifest」：写成 pass 就是「indeterminate 当 pass」（ADR-0014 明令禁止），
+    写成 skip 又会让每次发版都 INCOMPLETE。所以由发版人显式声明「这台机上有权重」。
+    """
+    ml_dir = ml_root / ".ml"
+    manifest = ml_dir / "current.json"
+    if not manifest.is_file():
+        result.skip("ML 权重同步", f"指定了 --ml 但 {manifest} 不存在（权重是 gitignored 派生物）")
+        return
+    proc = run([sys.executable, "-m", "allin_governance", "ml", "check",
+                "--docs", str(ml_root), "--ml-dir", str(ml_dir)])
+    out = ((proc.stdout or "") + (proc.stderr or "")).strip()
+    first = out.splitlines()[0] if out else f"exit {proc.returncode}"
+    if proc.returncode == 0:
+        result.ok("ML 权重同步", first.replace("[ml check] ", ""))
+    else:
+        stale = [x.strip("- ").strip() for x in out.splitlines() if x.strip().startswith("- ")]
+        result.fail("ML 权重同步", "需重训（发布前必须同步）：" + ("；".join(stale) or first))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="release_preflight",
@@ -225,6 +251,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--install", action="store_true",
                         help="追加干净 venv 安装（sdist + wheel）并跑子命令；发版前必须带这个")
+    parser.add_argument("--ml", action="store_true",
+                        help="追加 ML 权重同步判据（在有 allin/.ml 权重的机器上必须带）")
+    parser.add_argument("--ml-root", default=None,
+                        help="权重所在仓（默认与本仓并排的 ../allin）")
     parser.add_argument("--json", action="store_true", help="输出机器可读结论")
     args = parser.parse_args(argv)
 
@@ -241,6 +271,8 @@ def main(argv: list[str] | None = None) -> int:
     wheel, sdist = check_artifacts(result, version)
     check_sdist_self_contained(result, version, sdist)
     check_twine(result, version)
+    if args.ml:
+        check_ml_sync(result, Path(args.ml_root) if args.ml_root else ROOT.parent / "allin")
     if args.install:
         if sdist is not None:
             install_and_smoke(result, sdist, "sdist")
