@@ -123,6 +123,46 @@ else:  # torch 缺失时保留一个占位类，让 type 检查与文档不断�
 
 
 # ------------------------------------------------------------------ 分类器封装
+def _resolve_default_weights() -> Path | None:
+    """未显式给权重时，按 manifest 解析「当前激活」的那一份（2026-12-01，R1-A）。
+
+    为什么不是硬编码文件名：调研的硬警告是「**不要覆盖 latest 路径**」——
+    缓存了旧文件的服务会静默用陈旧权重，且新版本坏了没法回退。
+    所以权重按 content-addressed 命名（`textcnn-<docs8>-<rules8>.pt`），
+    `current.json` 承担 gateway 的角色，**换权重只改 manifest、不动代码**。
+
+    解析顺序：
+      1. `ALLIN_ML_MODEL`（显式文件路径，最高优先，便于 CI/临时实验）
+      2. `ALLIN_ML_DIR` 或 cwd 下的 `.ml/current.json` 的 active
+      3. 都拿不到 -> None（Router 会如实报「权重未找到」并全程规则降级）
+    """
+    import json as _json
+    import os as _os
+
+    env_model = _os.environ.get("ALLIN_ML_MODEL")
+    if env_model:
+        p = Path(env_model)
+        return p if p.is_file() else None
+
+    cands: list[Path] = []
+    env_dir = _os.environ.get("ALLIN_ML_DIR")
+    if env_dir:
+        cands.append(Path(env_dir))
+    cands.append(Path.cwd() / ".ml")
+    for d in cands:
+        mf = d / "current.json"
+        if not mf.is_file():
+            continue
+        try:
+            cur = _json.loads(mf.read_text(encoding="utf-8"))
+            w = d / str(cur.get("active") or "")
+            if w.is_file():
+                return w
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 class TextCNNClassifier:
     """加载已训练权重并实现 `TextClassifier` 协议。
 
@@ -134,7 +174,7 @@ class TextCNNClassifier:
 
     def __init__(self, model_path: str | Path | None = None,
                  min_score: float = 0.55, device: str = "cpu"):
-        self.model_path = Path(model_path) if model_path else None
+        self.model_path = Path(model_path) if model_path else _resolve_default_weights()
         self.min_score = min_score
         self.device = device
         self._model = None

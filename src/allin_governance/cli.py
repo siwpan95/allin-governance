@@ -509,6 +509,11 @@ def _cmd_ml(argv: list[str]) -> int:
     t4 = sub.add_parser("corpus", help="只看语料统计（不训练）")
     t4.add_argument("--docs", default=".")
 
+    # 2026-12-01（R1-A）：重训触发判据 —— 权重的来源 commit 与当前是否一致
+    t5 = sub.add_parser("check", help="权重是否与语料/规则同步（重训触发判据）")
+    t5.add_argument("--docs", default=".")
+    t5.add_argument("--ml-dir", default=None, help="权重与 current.json 所在目录（默认 <docs>/../.ml）")
+
     args = ap.parse_args(argv)
     if not TORCH_AVAILABLE and args.cmd in ("train", "eval"):
         print("torch 未安装：pip install 'allin-governance[ml]'", flush=True)
@@ -523,6 +528,51 @@ def _cmd_ml(argv: list[str]) -> int:
         r = _tr.evaluate(args.model, args.docs,
                          include_weak=getattr(args, "include_weak", False))
         return 0 if r.get("ok") else 1
+    if args.cmd == "check":
+        # 判据（调研给的触发条件三条）：
+        #   1. docs_commit 变了（语料更新）
+        #   2. rules_commit 变了（LABELS / _TEXT_RULES 变了）
+        #   3. labels 与当前 LABELS 不一致（口径漂移 —— 必须重训，否则模型与规则对不上）
+        import json as _j
+        import subprocess as _sp
+        from pathlib import Path as _P
+
+        from allin_governance._ml.fallback import LABELS as _L
+
+        def _head(path):
+            try:
+                r = _sp.run(["git", "-C", str(path), "rev-parse", "HEAD"],
+                            capture_output=True, text=True, timeout=10)
+                return r.stdout.strip() if r.returncode == 0 else ""
+            except (OSError, _sp.SubprocessError):
+                return ""
+
+        docs = _P(args.docs).resolve()
+        ml_dir = _P(args.ml_dir) if args.ml_dir else (docs.parent / ".ml")
+        cur = ml_dir / "current.json"
+        if not cur.is_file():
+            print(f"[ml check] 无 manifest：{cur}")
+            print("  权重尚未训练/未登记 -> 全程规则降级（这是合法状态，不是错）")
+            return 0
+        m = _j.loads(cur.read_text(encoding="utf-8"))
+        now_docs, now_rules = _head(docs.parent), _head(_P(__file__).resolve().parents[2])
+        stale = []
+        if m.get("docs_commit") and now_docs and m["docs_commit"] != now_docs:
+            stale.append(f"docs：训练时 {m['docs_commit'][:8]} -> 现在 {now_docs[:8]}")
+        if m.get("rules_commit") and now_rules and m["rules_commit"] != now_rules:
+            stale.append(f"rules：训练时 {m['rules_commit'][:8]} -> 现在 {now_rules[:8]}")
+        if list(m.get("labels") or []) != list(_L):
+            stale.append(f"labels 漂移：权重 {m.get('labels')} vs 当前 {list(_L)}")
+        print(f"[ml check] active={m.get('active')}  val_acc={m.get('metrics', {}).get('val_acc')}")
+        if not stale:
+            print("  ✅ 与当前语料/规则同步")
+            return 0
+        print("  ⚠ 需重训：")
+        for x in stale:
+            print(f"    - {x}")
+        print(f"  重训：python -m allin_governance ml train --docs {docs} --out {ml_dir / 'textcnn.pt'} --include-weak")
+        return 1
+
     if args.cmd == "corpus":
         s = _ds.load_memory(args.docs)
         tr, va = _ds.split([x for x in s if x.date])

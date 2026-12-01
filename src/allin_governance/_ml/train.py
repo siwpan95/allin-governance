@@ -186,6 +186,43 @@ def train(docs_root: str, out_path: str, epochs: int = 8, max_len: int = 96,
             f"/ rules={(_meta['rules_commit'] or 'n/a')[:8]}）")
     except Exception as _exc:  # noqa: BLE001  元数据失败不该让训练成果作废
         say(f"== [warn] 元数据写入失败（{_exc}），权重仍可用")
+
+    # ---- content-addressed 版本 + manifest（2026-12-01，R1-A）----
+    # 调研的硬警告：**不要覆盖 latest 路径** —— 缓存了旧文件的服务会静默用陈旧权重，
+    # 且新版本坏了没法回退。正解是 content-addressed 命名（带来源 commit），历史永不覆盖。
+    # manifest（.ml/current.json）承担 gateway 的角色：调用方读它拿"当前激活哪个权重"，
+    # 而不是硬编码文件名。
+    try:
+        _manifest = pathlib.Path(out_path).parent / "current.json"
+        _was = {}
+        if _manifest.is_file():
+            try:
+                _was = json.loads(_manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                _was = {}
+        # 版本化文件名：textcnn-<docs8>-<rules8>.pt（同一对 commit 重训会覆盖同名，
+        # 但那是"同一输入的确定性重跑"，不是"latest 被悄悄替换"）
+        _tag = f"{(_meta['docs_commit'] or 'nodocs')[:8]}-{(_meta['rules_commit'] or 'norules')[:8]}"
+        _versioned = pathlib.Path(out_path).parent / f"textcnn-{_tag}.pt"
+        if pathlib.Path(out_path) != _versioned and pathlib.Path(out_path).is_file():
+            pathlib.Path(out_path).replace(_versioned)
+            say(f"== 权重按 content-addressed 命名：{_versioned.name}")
+        if _versioned != pathlib.Path(str(_versioned) + "") and not _versioned.is_file():
+            # out_path 已是版本化名（调用方自己给对了）就不动
+            pass
+        _cur = {
+            "active": _versioned.name if _versioned.is_file() else pathlib.Path(out_path).name,
+            "docs_commit": _meta["docs_commit"],
+            "rules_commit": _meta["rules_commit"],
+            "labels": list(labels),
+            "metrics": _meta["metrics"],
+            "trained_at": _meta["trained_at"],
+            "previous": _was.get("active") if _was.get("active") else None,
+        }
+        _manifest.write_text(json.dumps(_cur, ensure_ascii=False, indent=2), encoding="utf-8")
+        say(f"== manifest 已更新：{_manifest}（active={_cur['active']}）")
+    except Exception as _exc:  # noqa: BLE001
+        say(f"== [warn] manifest 写入失败（{_exc}）")
     say(f"\n== 已存 {out_path}（val_acc={curve[-1]['val_acc']:.3f}，基线 {baseline:.3f}）")
 
     return {"ok": True, "path": out_path, "labels": labels,
