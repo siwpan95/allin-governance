@@ -118,19 +118,36 @@ def governance_segment(text: str) -> str | None:
     return "\n".join(lines[start : stop + 1])
 
 
-def load_registry_ids(root: str) -> set[str]:
-    path = Path(root) / "tools" / "gate" / "governance" / "registry.json"
-    text = carrier_text(path)
-    if not text:
-        return set()
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError:
-        return set()
-    entries = payload.get("gates") if isinstance(payload, dict) else None
-    if not isinstance(entries, list):
-        return set()
-    return {str(entry.get("id", "")) for entry in entries if isinstance(entry, dict)}
+def load_registry_ids(root: str) -> tuple[set[str], Path | None]:
+    """注册表里的 gate id 集合，以及**它读的是哪一份**。
+
+    2026-12-01 修正：套件 2026-11-25 迁包后，注册表随套件走
+    （`_gatesuite/registry.json`），被判仓里的 `tools/gate/governance/registry.json`
+    已经不存在。旧实现只读后者 → 每次只能 skip（SKIPPED ≠ pass，
+    但报表上看不出它为什么不判，这正是「死判据在报表上与通过一样安静」）。
+
+    两处都试，**被判仓优先**：老布局/夹具仍能显式给一份，套件兜底。
+    并把实际用的那份返回给调用方打出 note —— 「读了哪份」不许是静默的。
+    """
+    candidates = (
+        Path(root) / "tools" / "gate" / "governance" / "registry.json",   # 老布局 / 夹具
+        Path(__file__).resolve().parent.parent / "registry.json",         # 套件自带（现行）
+    )
+    for path in candidates:
+        text = carrier_text(path)
+        if not text:
+            continue
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        entries = payload.get("gates") if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            continue
+        ids = {str(entry.get("id", "")) for entry in entries if isinstance(entry, dict)}
+        if ids:
+            return ids, path
+    return set(), None
 
 
 def scan_drive_paths(report: Report, rel: str, text: str) -> None:
@@ -201,17 +218,18 @@ def run(root: str, args: argparse.Namespace) -> Report:
                 report.block("parity-drift", rel, 0,
                              f"{kind} '{value}' is missing from the {name} carrier")
 
-    known = load_registry_ids(root)
+    known, registry_source = load_registry_ids(root)
     if not known:
-        report.skip("gate-id cross-check (registry.json unreadable)")
+        report.skip("gate-id cross-check (registry.json unreadable：被判仓与套件两处都没读到)")
     else:
+        report.note(f"gate-id 来源：{registry_source}")
         for name, rel, _mode in CARRIERS:
             for identifier in sorted(set(GATE_ID.findall(sides[name] or ""))):
                 if identifier in known:
                     report.exempt("gate-id-known")
                 else:
                     report.block("stale-gate-id", rel, 0,
-                                 f"names gate id '{identifier}', which governance/registry.json does not ship")
+                                 f"names gate id '{identifier}', which {registry_source} does not ship")
     return report
 
 
