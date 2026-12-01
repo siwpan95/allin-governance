@@ -112,6 +112,9 @@ class _SameHostRedirectHandler(urllib.request.HTTPRedirectHandler):
 _GITEE_OPENER = urllib.request.build_opener(_SameHostRedirectHandler())
 
 
+GITEE_REMOTE = re.compile(r"gitee\.com[:/](?P<owner>[\w.-]+)/(?P<repo>[\w.-]+?)(?:\.git)?/?$")
+
+
 def load_token(arg=None, token_file=None):
     if arg and arg.strip():
         return arg.strip()
@@ -243,6 +246,44 @@ def resolve_repo(args):
     return args.repo
 
 
+def derive_identity(args):
+    """owner/name 缺省时**从 git remote 推断**——绝不硬编码某个仓。
+
+    2026-12-01 事故（本节写的就是它的现场）：`--name` 默认值曾是 `pluginplayer`。
+    于是在 allin-governance 目录里跑 `gitee release --tag v2.5.28`，它实际去
+    **pluginplayer** 仓建发行版 → Gitee 回 `400 创建标签失败：v2.5.28`
+    （那个仓里当然没有这个 tag），而人看到的只是「发行版没建成」，
+    完全看不出「操作打到了别的仓」。
+
+    与 2026-11 的 `--desc` 硬编码同型（错贴 PluginPlayer 描述那回）：
+    **默认值把操作带到别的仓**，比报错更危险——因为 `status`/`attach` 这类只读或半只读
+    子命令会在错仓上「成功」，报表显示一切正常。
+
+    口径：缺省不猜；推不出来就 exit 2 并给两条修法。
+    """
+    if args.owner and args.name:
+        return
+    repo = (getattr(args, "repo", "") or os.getcwd())
+    probe = subprocess.run(["git", "-C", repo, "remote", "get-url", "origin"],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    url = probe.stdout.decode("utf-8", "replace").strip() if probe.returncode == 0 else ""
+    m = GITEE_REMOTE.search(url)
+    if not m:
+        print("[FAIL] 无法推断 Gitee owner/name：%s 的 origin 不是 gitee 地址（%s）"
+              % (repo, url or "<空>"))
+        print("       两条修法：① 显式 --owner <owner> --name <repo>；"
+              "② 先 `git remote add origin https://gitee.com/<owner>/<repo>.git`")
+        sys.exit(2)
+    args.owner = args.owner or m.group("owner")
+    args.name = args.name or m.group("repo")
+    print("[INFO] 目标仓由 origin 推断: %s/%s" % (args.owner, args.name))
+
+
+#: 需要「已在 Gitee 存在的仓」的子命令——这些必须在跑之前把 owner/name 定下来。
+#: `create` 不在此列：建仓时仓还不存在，没有 remote 可推，必须由人显式给名字。
+IDENTITY_REQUIRED = ("remote", "public", "release", "attach", "upload", "status")
+
+
 def cmd_selfcheck(args, token):
     """自检：断言"目标仓解析"的**具体取值**与**两个方向**（离线、不需要令牌）。
 
@@ -311,6 +352,37 @@ def cmd_selfcheck(args, token):
         check("argparse 默认值是哨兵（不是工具自身仓根）",
               parsed.repo == "" and os.path.abspath(parsed.repo or os.getcwd())
               != os.path.realpath(TOOL_REPO_ROOT), repr(parsed.repo))
+
+        # ⑤b owner/name 也必须缺省为空 —— 2026-12-01 事故回归：
+        #    `--name` 曾硬编码 `pluginplayer`，于是 release 打到了别的仓。
+        parsed = parser.parse_args(["release", "--tag", "v0", "--title", "t"])
+        check("owner/name 缺省为空（不指向任何具体仓）",
+              parsed.owner == "" and parsed.name == "", "%r/%r" % (parsed.owner, parsed.name))
+        parsed = parser.parse_args(["create", "--name", "x"])
+        check("显式 --name 生效", parsed.name == "x", parsed.name)
+
+        # ⑤c 从 origin 推断；推不出来必须 exit 2（不许猜一个仓）
+        subprocess.run(["git", "-C", repo_a, "remote", "add", "origin",
+                        "https://gitee.com/acme/widget.git"], check=True)
+        fake = _A("release", repo_a)
+        fake.owner = fake.name = ""
+        with contextlib.redirect_stdout(io.StringIO()):
+            derive_identity(fake)
+        check("origin 推断 owner/name", (fake.owner, fake.name) == ("acme", "widget"),
+              "%r/%r" % (fake.owner, fake.name))
+
+        subprocess.run(["git", "-C", repo_b, "remote", "add", "origin",
+                        "git@github.com:someone/other.git"], check=True)
+        fake_b = _A("release", repo_b)
+        fake_b.owner = fake_b.name = ""
+        code = None
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                derive_identity(fake_b)
+        except SystemExit as e:
+            code = e.code
+        check("origin 非 gitee -> exit 2（不猜仓）", code == 2, repr(code))
+
         os.chdir(repo_a)
         with contextlib.redirect_stdout(io.StringIO()):
             got = resolve_repo(parser.parse_args(["remote"]))
@@ -690,6 +762,27 @@ def cmd_status(args, token):
     return 0
 
 
+
+def _common_options(subparser):
+    """把 `--owner/--name/--token/--token-file` 也挂到子命令上（**顺序无关**）。
+
+    2026-12-01 实测：这些选项原先只挂在父级，写成 `create --name x` 或
+    `release --token-file f` 都直接 `unrecognized arguments`。人很自然会写在子命令后面，
+    报错却指着「参数不认识」而不是「位置不对」——这种摩擦会逼人改用错误写法。
+
+    argparse 的坑：子解析器的 `default` 会**覆盖**父解析器已解析的值。所以这里的默认值
+    必须是 `SUPPRESS`（不写属性），否则 `--token-file X release`（父级给的）会被子级空值冲掉。
+    """
+    for opt, helptext in (
+        ("--owner", "同父级 --owner"),
+        ("--name", "同父级 --name"),
+        ("--token", "同父级 --token"),
+        ("--token-file", "同父级 --token-file"),
+    ):
+        subparser.add_argument(opt, default=argparse.SUPPRESS, help=helptext)
+    return subparser
+
+
 def build_parser():
     """构造参数解析器（抽成函数：自检必须能拿到**真 parser**）。
 
@@ -698,8 +791,8 @@ def build_parser():
     调试铁律 61：自检要断言真实取值；61/65 合起来的结论是——**测不到默认值就等于没测**。
     """
     ap = argparse.ArgumentParser(description="Gitee 建仓 / 转公开 / 发布发行版")
-    ap.add_argument("--owner", default="siwpan")
-    ap.add_argument("--name", default="pluginplayer")
+    ap.add_argument("--owner", default="", help="Gitee 用户名；留空则从 origin 推断")
+    ap.add_argument("--name", default="", help="仓名；留空则从 origin 推断（**不再有硬编码默认**，见 derive_identity）")
     # default 必须是空串哨兵：要能区分"没给"（-> cwd）与"显式给了"（-> 归一化并提示）
     ap.add_argument("--repo", default="",
                     help="目标仓路径；留空 = 当前工作目录（cwd）")
@@ -724,6 +817,8 @@ def build_parser():
     s = sub.add_parser("upload")
     s.add_argument("--tag", required=True)
     s.add_argument("--dir", default="")
+    for subparser in sub.choices.values():       # 通用选项：写在子命令后面也要认
+        _common_options(subparser)
     return ap
 
 
@@ -740,6 +835,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_selfcheck(args, "")
     token = load_token(args.token, args.token_file)
     resolve_repo(args)                           # 解析并（有副作用时）校验目标仓
+    if args.cmd in IDENTITY_REQUIRED:
+        derive_identity(args)                    # owner/name 缺省 → 从 origin 推断，绝不硬编码
     fn = {"whoami": cmd_whoami, "create": cmd_create, "remote": cmd_remote,
           "public": cmd_public, "release": cmd_release, "attach": cmd_attach,
           "upload": cmd_upload, "status": cmd_status}[args.cmd]
