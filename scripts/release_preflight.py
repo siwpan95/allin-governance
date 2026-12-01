@@ -276,15 +276,23 @@ def check_ml_sync(result: Result, ml_root: Path) -> None:
     if not manifest.is_file():
         result.skip("ML 权重同步", f"指定了 --ml 但 {manifest} 不存在（权重是 gitignored 派生物）")
         return
-    proc = run([sys.executable, "-m", "allin_governance", "ml", "check",
+    proc = run([sys.executable, "-m", "allin_governance", "ml", "check", "--json",
                 "--docs", str(ml_root), "--ml-dir", str(ml_dir)])
-    out = ((proc.stdout or "") + (proc.stderr or "")).strip()
-    first = out.splitlines()[0] if out else f"exit {proc.returncode}"
-    if proc.returncode == 0:
-        result.ok("ML 权重同步", first.replace("[ml check] ", ""))
+    # 吃规范值，不 parse 散文：`ml check` 的 `--json` 是给调用方用的接口，
+    # 人读渲染留在它自己那边（DSH cookbook：「不要把散文当接口」）。
+    try:
+        data = json.loads((proc.stdout or "").strip() or "{}")
+    except ValueError:
+        tail = ((proc.stdout or "") + (proc.stderr or "")).strip().splitlines()
+        result.fail("ML 权重同步", f"ml check --json 输出不可解析：{tail[-1][:120] if tail else '无输出'}")
+        return
+    if data.get("reason") == "no-manifest":
+        result.skip("ML 权重同步", f"ml check 未找到 manifest（查过 {ml_dir}）")
+    elif data.get("ok"):
+        result.ok("ML 权重同步", f"{data.get('active')}（val_acc {data.get('val_acc')}）")
     else:
-        stale = [x.strip("- ").strip() for x in out.splitlines() if x.strip().startswith("- ")]
-        result.fail("ML 权重同步", "需重训（发布前必须同步）：" + ("；".join(stale) or first))
+        stale = data.get("stale") or []
+        result.fail("ML 权重同步", "需重训（发布前必须同步）：" + ("；".join(stale) or "见 ml check"))
 
 
 def main(argv: list[str] | None = None) -> int:

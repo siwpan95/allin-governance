@@ -513,7 +513,9 @@ def _cmd_ml(argv: list[str]) -> int:
     # 2026-12-01（R1-A）：重训触发判据 —— 权重的来源 commit 与当前是否一致
     t5 = sub.add_parser("check", help="权重是否与语料/规则同步（重训触发判据）")
     t5.add_argument("--docs", default=".")
-    t5.add_argument("--ml-dir", default=None, help="权重与 current.json 所在目录（默认 <docs>/../.ml）")
+    t5.add_argument("--ml-dir", default=None, help="权重与 current.json 所在目录（默认 <docs>/.ml）")
+    t5.add_argument("--json", action="store_true",
+                    help="机读：{ok, active, val_acc, stale[], retrain}（调用方不必解析散文）")
 
     args = ap.parse_args(argv)
     if not TORCH_AVAILABLE and args.cmd in ("train", "eval"):
@@ -552,6 +554,13 @@ def _cmd_ml(argv: list[str]) -> int:
         ml_dir = _P(args.ml_dir) if args.ml_dir else _resolve_ml_dir(docs)
         cur = ml_dir / "current.json"
         if not cur.is_file():
+            if getattr(args, "json", False):
+                # 规范值：调用方拿字段，不解析散文（DSH cookbook 的同一条规矩）
+                print(_j.dumps({"ok": False, "reason": "no-manifest", "ml_dir": str(ml_dir),
+                                "searched": [str(x) for x in _ml_cands(docs)],
+                                "note": "权重尚未训练/未登记 -> 全程规则降级（合法状态）"},
+                               ensure_ascii=False))
+                return 0
             print(f"[ml check] 无 manifest：{cur}")
             print("  已找过：" + " / ".join(str(x) for x in _ml_cands(docs)))
             print("  权重尚未训练/未登记 -> 全程规则降级（这是合法状态，不是错）")
@@ -569,6 +578,20 @@ def _cmd_ml(argv: list[str]) -> int:
             stale.append(f"rules：训练时 {m['rules_commit'][:8]} -> 现在 {now_rules[:8]}")
         if list(m.get("labels") or []) != list(_L):
             stale.append(f"labels 漂移：权重 {m.get('labels')} vs 当前 {list(_L)}")
+        if getattr(args, "json", False):
+            print(_j.dumps({
+                "ok": not stale,
+                "active": m.get("active"),
+                "val_acc": (m.get("metrics") or {}).get("val_acc"),
+                "baseline": (m.get("metrics") or {}).get("baseline"),
+                "ml_dir": str(ml_dir),
+                "stale": stale,
+                "labels": list(_L),
+                "retrain": (None if not stale else
+                            f"python -m allin_governance ml train --docs {docs} "
+                            f"--out {ml_dir / 'textcnn.pt'} --include-weak"),
+            }, ensure_ascii=False))
+            return 0 if not stale else 1
         print(f"[ml check] active={m.get('active')}  val_acc={m.get('metrics', {}).get('val_acc')}")
         if not stale:
             print("  ✅ 与当前语料/规则同步")
