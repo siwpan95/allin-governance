@@ -21,13 +21,19 @@
 
 `release` = build → verify → upload 一条龙（仍需人在场放行）。
 
-用法：
-    allin-governance publish check     --repo .
-    allin-governance publish build     --repo .
-    allin-governance publish verify    --repo .
-    allin-governance publish upload    --repo . --repository pypi
-    allin-governance publish release   --repo .            # 只 build+verify
-    allin-governance publish release   --repo . --upload   # 真的上传
+用法（注意：`--repo` 必须在子命令**前**，2026-12-01 实测纠正文档旧示例）：
+    allin-governance publish --repo . check
+    allin-governance publish --repo . build
+    allin-governance publish --repo . verify
+    allin-governance publish --repo . upload --upload --repository pypi
+    allin-governance publish --repo . release            # 只 build+verify
+    allin-governance publish --repo . release --upload   # 真的上传
+
+模板化（2026-12-01）：本链路已泛化到任意仓（agent / govrule 实测通过）——
+版本源判据泛化为「在场源 ≥2 处且全部一致」：母仓三源（pyproject/__init__/VERSION）
+行为不变；双源仓（pyproject + __init__，字面量或 `from ._x import __version__`
+再导出）同样受判；单源仓不放行。dynamic 版本（govrule 的
+`version = {attr = ...}`）自动跟随到声明文件。
 """
 from __future__ import annotations
 
@@ -54,20 +60,99 @@ def find_repo_root(start: Path | None = None) -> Path | None:
 
 
 def read_versions(root: Path) -> dict[str, str | None]:
-    """读三处版本：pyproject / `__init__.py` / VERSION。任一缺失记为 None。"""
+    """读版本声明源（2026-12-01 模板化，泛化到任意仓）：
+
+    - pyproject：静态 `version = "..."`；若声明 dynamic，则按
+      `[tool.setuptools.dynamic] attr` 找到模块文件读 `__version__`（govrule 形态）。
+    - init：扫顶层包目录（src/*/ 与 */，排除 build/dist/.venv/tests 等）
+      任一 `__init__.py` 里的 `__version__`（agent/母仓形态）。
+    - VERSION：仓根 VERSION 文件（母仓形态），**文件不存在记 None 不算错**。
+
+    check 判据泛化为「**在场的版本源 ≥2 处且全部一致**」——母仓三源行为不变，
+    双源仓（pyproject + __init__）同样受判，单源仓不放行（发错版本无兜底）。
+    """
     out: dict[str, str | None] = {"pyproject": None, "init": None, "VERSION": None}
     pyproject = root / "pyproject.toml"
     if pyproject.is_file():
-        m = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.M)
-        out["pyproject"] = m.group(1) if m else None
-    init = root / "src" / "allin_governance" / "__init__.py"
-    if init.is_file():
-        m = re.search(r'^__version__\s*=\s*"([^"]+)"', init.read_text(encoding="utf-8"), re.M)
-        out["init"] = m.group(1) if m else None
+        text = pyproject.read_text(encoding="utf-8")
+        m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+        if m:
+            out["pyproject"] = m.group(1)
+        else:
+            # dynamic 版本：[tool.setuptools.dynamic] 节里 attr = "pkg._version.__version__"
+            # （两种 TOML 形态都要认：attr = "..." 与 version = {attr = "..."}）
+            dm = re.search(r'^\[tool\.setuptools\.dynamic\](.*?)(?=^\[|\Z)',
+                           text, re.M | re.S)
+            am = re.search(r'attr\s*=\s*"([\w.]+)"', dm.group(1)) if dm else None
+            if am:
+                parts = am.group(1).split(".")
+                if parts[-1] == "__version__":
+                    mod = "/".join(parts[:-1]) + ".py"
+                    for cand in (root / mod, root / "src" / mod):
+                        if cand.is_file():
+                            mv = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']',
+                                           cand.read_text(encoding="utf-8"), re.M)
+                            if mv:
+                                out["pyproject"] = mv.group(1)
+                            break
+    init = _find_init_version(root)
+    out["init"] = init
     vf = root / "VERSION"
     if vf.is_file():
         out["VERSION"] = vf.read_text(encoding="utf-8").strip() or None
     return out
+
+
+_IGNORE_PKG = {"build", "dist", "tests", "test", "docs", "scripts", "tools",
+               "installer", "examples", "__pycache__", "baseline", "preset",
+               "ledger", "bundle", "dist_wheel"}
+
+
+def _top_packages(root: Path) -> list[str]:
+    """顶层包目录名：src/*/ 与 */ 下含 __init__.py 的目录（排除非包目录）。"""
+    names: list[str] = []
+    for base in (root / "src", root):
+        if not base.is_dir():
+            continue
+        for d in sorted(base.iterdir()):
+            if not d.is_dir() or d.name.startswith(".") or d.name in _IGNORE_PKG:
+                continue
+            if (d / "__init__.py").is_file():
+                names.append(d.name)
+    return names
+
+
+def _find_init_version(root: Path) -> str | None:
+    """读顶层包 __init__ 的 __version__。两种形态都认：
+
+    1. 字面量赋值：`__version__ = "1.2.3"`（agent / 母仓）；
+    2. 相对导入再导出：`from ._version import __version__`（govrule，
+       「单一事实源」刻意设计）—— 跟随导入找到模块文件读字面量。
+    """
+    _VER = r'^__version__\s*=\s*["\']([^"\']+)["\']'
+    for name in _top_packages(root):
+        init = (root / "src" / name / "__init__.py" if (root / "src" / name).is_dir()
+                else root / name / "__init__.py")
+        text = init.read_text(encoding="utf-8")
+        m = re.search(_VER, text, re.M)
+        if m:
+            return m.group(1)
+        # 再导出：from ._mod import __version__（或 ... import __version__ as ...）
+        m2 = re.search(r'^from\s+\.([\w.]+)\s+import\s+.*__version__', text, re.M)
+        if m2:
+            mod = m2.group(1).replace(".", "/") + ".py"
+            mod_file = init.parent / mod
+            if mod_file.is_file():
+                mv = re.search(_VER, mod_file.read_text(encoding="utf-8"), re.M)
+                if mv:
+                    return mv.group(1)
+    return None
+
+
+def _package_name(root: Path) -> str | None:
+    """verify 装包后 import 用的包名（第一个顶层包）。"""
+    pkgs = _top_packages(root)
+    return pkgs[0] if pkgs else None
 
 
 def _py() -> str:
@@ -104,20 +189,23 @@ def cmd_check(args) -> int:
         print("[ERR] 找不到 pyproject.toml（--repo 指向仓根）", file=sys.stderr)
         return EXIT_USAGE
     vers = read_versions(root)
-    missing = [k for k, v in vers.items() if not v]
-    if missing:
-        print(f"[ERR] 读不到版本：{missing}", file=sys.stderr)
+    if not vers["pyproject"]:
+        print("[ERR] pyproject 读不到版本（静态或 dynamic attr 均未命中）", file=sys.stderr)
         return EXIT_FAIL
-    uniq = set(vers.values())
+    present = {k: v for k, v in vers.items() if v}
+    if len(present) < 2:
+        print(f"[ERR] 版本源不足两处（现仅 {'、'.join(present)}）——"
+              "单源发错版本无兜底，补 `__init__.__version__` 或 VERSION", file=sys.stderr)
+        return EXIT_FAIL
+    uniq = set(present.values())
     if len(uniq) != 1:
-        print("[ERR] 版本三处不一致 —— " + " / ".join(f"{k}={v}" for k, v in vers.items()),
+        print("[ERR] 版本源不一致 —— " + " / ".join(f"{k}={v}" for k, v in present.items()),
               file=sys.stderr)
-        print("      三处必须同时改（pyproject / __init__.py / VERSION），漏一处就会发出错版本号。",
-              file=sys.stderr)
+        print("      在场各源必须同时改，漏一处就会发出错版本号。", file=sys.stderr)
         return EXIT_FAIL
     ver = uniq.pop()
     wheels, sdists = _dist_artifacts(root)
-    print(f"[OK] 版本三处一致：{ver}")
+    print(f"[OK] 版本源一致（{'、'.join(present)}）：{ver}")
     print(f"     dist：wheel {len(wheels)} 个 / sdist {len(sdists)} 个"
           f"{'（干净）' if not wheels and not sdists else '（构建后会被清空重建）'}")
     return EXIT_OK
@@ -167,6 +255,10 @@ def cmd_verify(args) -> int:
         return EXIT_FAIL
     vers = read_versions(root)
     want = vers["pyproject"]
+    pkg = _package_name(root)
+    if not pkg:
+        print("[ERR] 找不到顶层包目录（src/*/ 或 */ 下的 __init__.py）", file=sys.stderr)
+        return EXIT_FAIL
     tmp = Path(tempfile.mkdtemp(prefix="publish_verify_"))
     try:
         for art in (*wheels, *sdists):
@@ -181,7 +273,7 @@ def cmd_verify(args) -> int:
                 print(f"[ERR] {art.name} 装不上：{(ins.stderr or '')[-600:]}", file=sys.stderr)
                 return EXIT_FAIL
             got = subprocess.run([str(py), "-c",
-                                  "import allin_governance as a;print(a.__version__)"],
+                                  f"import {pkg} as a;print(a.__version__)"],
                                  capture_output=True, text=True, encoding="utf-8")
             ver = (got.stdout or "").strip()
             if ver != want:

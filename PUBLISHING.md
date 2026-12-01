@@ -95,6 +95,27 @@ allin-governance publish release --upload   # 上面三步 + 真的上传
 
 **这就是唯一入口。** 不要手打 `python -m build --wheel` —— 那正是 2.1.0 漏 sdist 的原因。
 
+> ⚠️ `--repo` 指向别的仓时必须放在子命令**前**：
+> `allin-governance publish --repo E:\projects\repos\agent release`。
+> （argparse 顶层参数，2026-12-01 实测纠正——本文档旧示例写反了顺序。）
+
+### 2.2.1 模板化：复用到其他仓（2026-12-01）
+
+`publish` 链路已泛化，agent / govrule 实测通过。版本源判据从「三处一致」泛化为
+「**在场版本源 ≥2 处且全部一致**」：
+
+| 仓 | 版本源 | 形态 |
+| --- | --- | --- |
+| allin-governance | pyproject + `__init__` + VERSION | 三源（原判据，行为不变） |
+| agent | pyproject + `agent/__init__.py` | 双源字面量 |
+| govrule | pyproject（dynamic attr）+ `govrule/_version.py`（经 `__init__` 再导出跟随） | 双源同文件回声 |
+
+- **单源仓不放行**：发错版本无兜底（2.1.0 教训的推广）。
+- dynamic 版本（`version = {attr = "pkg._version.__version__"}`）自动跟随到声明文件。
+- govrule 的 init 源是「同文件回声」，一致性判据对它弱化，由 dynamic 单源事实补偿——
+  这是刻意接受的，不为凑源数去改仓代码。
+- `verify` 的装包导入名按顶层包自动发现（不再写死 allin_governance）。
+
 ### 2.3 发版后
 
 ```bash
