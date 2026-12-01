@@ -100,6 +100,45 @@ def in_raw_literal(line: str, offset: int) -> bool:
     return RAW_PREFIX.search(line[:quote]) is not None
 
 
+def binary_open_lines(text: str) -> set:
+    """Lines carrying an ``open()`` call whose mode is binary (``rb`` / ``wb`` / ``ab`` / ``rb+`` …).
+
+    Why: binary mode must **not** take an ``encoding`` argument — CPython raises
+    ``ValueError: binary mode doesn't take an encoding argument``. So
+    ``with open(path, "rb") as fh:`` is not an encoding defect, and judging it as
+    one is a false positive that trains people to ignore the gate
+    (same reasoning as ``local_encoding_helpers``, debug-53).
+
+    Judged via AST rather than by regex on the stripped line, because
+    ``strip_literals`` replaces every literal with ``''`` — the mode is exactly
+    the information that gets thrown away. (First hit by
+    ``allin/tools/gate/product_version.py``'s ``_sha256``, 2026-12-01.)
+    """
+    lines = set()
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return lines
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+        if name != "open":
+            continue
+        mode = None
+        if (len(node.args) >= 2 and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)):
+            mode = node.args[1].value
+        for kw in node.keywords:
+            if (kw.arg == "mode" and isinstance(kw.value, ast.Constant)
+                    and isinstance(kw.value.value, str)):
+                mode = kw.value.value
+        if mode and "b" in mode:
+            lines.add(node.lineno)
+    return lines
+
+
 def scan(root: Path, *, compile_check: bool = True) -> Report:
     """Judge every tracked Python file."""
     report = Report(title=TITLE)
@@ -113,6 +152,7 @@ def scan(root: Path, *, compile_check: bool = True) -> Report:
         report.scanned += 1
         lines = text.splitlines()
         local_safe = local_encoding_helpers(text)
+        binary_lines = binary_open_lines(text)
         in_docstring = False
         for index, line in enumerate(lines, start=1):
             fences = line.count('"""') + line.count("'''")
@@ -129,6 +169,7 @@ def scan(root: Path, *, compile_check: bool = True) -> Report:
                 continue
             code = strip_literals(line)
             if (IO_CALL.search(code)
+                    and index not in binary_lines
                     and not any(helper in code for helper in SAFE_HELPERS)
                     and not any(helper in code for helper in local_safe)):
                 window = "\n".join(lines[index - 1:index + 2])
@@ -178,6 +219,31 @@ def selfcheck() -> int:
                                            "    return json.load(open(path))\n")
         report = scan(sandbox.path)
         check.detects("open() without an explicit encoding",
+                      any(finding.kind == "io-without-encoding" for finding in report.findings))
+
+    with govlib.Sandbox() as sandbox:
+        # 二进制模式的 open() **不得**带 encoding（CPython 会直接抛
+        # ValueError: binary mode doesn't take an encoding argument），
+        # 所以它不是编码缺陷 —— 判红是误报（2026-12-01
+        # allin/tools/gate/product_version.py 的 _sha256 首个命中者）。
+        # 正例（rb 安静）与反例（文本模式仍判红）必须成对存在。
+        sandbox.write("tools/binary_open.py",
+                      "import hashlib\n"
+                      "def digest(path):\n"
+                      "    with open(path, 'rb') as handle:\n"
+                      "        return hashlib.sha256(handle.read()).hexdigest()\n")
+        report = scan(sandbox.path)
+        check.quiet("binary-mode open() carries no encoding",
+                    any(finding.kind == "io-without-encoding" for finding in report.findings))
+
+    with govlib.Sandbox() as sandbox:
+        # 同一个 open() 写成文本模式且不给 encoding —— 仍须判红（豁免不得过宽）。
+        sandbox.write("tools/binary_open_text.py",
+                      "def load(path):\n"
+                      "    with open(path, 'r') as handle:\n"
+                      "        return handle.read()\n")
+        report = scan(sandbox.path)
+        check.detects("text-mode open() without encoding",
                       any(finding.kind == "io-without-encoding" for finding in report.findings))
 
     with govlib.Sandbox() as sandbox:
