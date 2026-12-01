@@ -1,5 +1,14 @@
 # 变更记录
 
+## 2.5.29 — 2026-12-01
+
+### Trusted Publishing 端到端验证版
+
+无功能变更。PyPI 侧 trusted publisher（Owner=siwpan95 / Repository=allin-governance /
+Workflow=publish.yml / Environment=pypi）注册完成后，以新版本 tag 触发 publish.yml，
+验证 OIDC 零令牌上传与 PEP 740 attestation 链路端到端可用——此前 2.5.28 及以前
+均为本地令牌上传，Actions 发布从未实跑。
+
 ## 2.5.28 — 2026-12-01
 
 ### 判据的「位置、副作用、能力」三样都从猜测改成声明
