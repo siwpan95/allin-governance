@@ -92,15 +92,58 @@ def version_sources() -> dict[str, str]:
     }
 
 
+def _vkey(text: str) -> tuple[int, ...]:
+    """把 `2.5.27` 这类版本号变成可比的数字元组（不做完整 semver 语义）。"""
+    parts = re.findall(r"\d+", text or "")
+    return tuple(int(x) for x in parts[:3]) or (0,)
+
+
+def _released_tags() -> list[str]:
+    """已发布的 tag（新→旧）。拿不到就返回空表——由调用方在 detail 里如实写「无」。"""
+    proc = run(["git", "tag", "--sort=-v:refname"])
+    if proc.returncode != 0:
+        return []
+    return [t.strip() for t in (proc.stdout or "").splitlines() if t.strip()]
+
+
 def check_version_single_source(result: Result) -> str:
+    """版本的真值只有一处（三份镜像），不在脚本里手抄版本号。
+
+    口径（2026-12-01 按全哥决定改为「承认现状，不回填」）：
+
+    - **硬约束**：`pyproject` / `__init__.__version__` / `VERSION` 三处必须相等——
+      它们是**发布物会读**的地方，不一致会做出版本号互相矛盾的包。
+    - **CHANGELOG 不是版本源**：它是叙事，**允许落后**。唯一的错是「记了尚未发布的版本」
+      （那是在记未来）。历史由 **tag** 承担，不靠 CHANGELOG 追平——
+      逐版本回填要还原每次改了什么，那是史实，猜错就是造事实，性价比不如承认现状。
+    - **README 的「当前版本」是展示值**：改一个 token 的事，不属于历史回填，仍要求同步。
+    """
     sources = version_sources()
     declared = sources["pyproject"]
-    problems = [f"{name}={value or '<缺失>'}" for name, value in sources.items()
-                if value != declared]
-    if problems:
-        result.fail("版本单一来源", "；".join(problems))
+    bad = [f"{name}={sources[name] or '<缺失>'}（pyproject={declared or '<缺失>'}）"
+           for name in ("__init__", "VERSION", "README当前版本")
+           if sources[name] != declared]
+    if bad:
+        result.fail("版本单一来源", "；".join(bad))
     else:
-        result.ok("版本单一来源", f"{declared}（pyproject / __init__ / VERSION / CHANGELOG / README 五处一致）")
+        result.ok("版本单一来源",
+                  f"{declared}（pyproject / __init__ / VERSION / README 四处一致）")
+
+    tags = _released_tags()
+    span = f"tag {len(tags)} 个" + (f"，最新 {tags[0]}" if tags else "（未取到）")
+    first = sources["CHANGELOG首条"]
+    if not first:
+        result.ok("CHANGELOG 口径", f"无条目；历史查 {span}")
+    elif _vkey(first) > _vkey(declared):
+        result.fail("CHANGELOG 口径",
+                    f"首条 {first} 超前于 VERSION {declared}——记录尚未发布的版本")
+    elif _vkey(first) == _vkey(declared):
+        result.ok("CHANGELOG 口径", f"首条 {first} 与 VERSION 一致（{span}）")
+    else:
+        behind = sum(1 for t in tags if _vkey(t.lstrip("vV")) > _vkey(first))
+        result.ok("CHANGELOG 口径",
+                  f"首条 {first} 落后 VERSION {declared} 共 {behind} 个版本；"
+                  f"口径：不回填（历史查 {span}），但**今后每次发版须补一条**")
     return declared
 
 
