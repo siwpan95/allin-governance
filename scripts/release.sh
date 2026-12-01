@@ -65,6 +65,20 @@ done
 if [ "${1:-}" = "--upload" ]; then
   "$TW" -m twine upload --non-interactive --repository pypi dist/* 2>&1 | tail -3
   echo "== 已上传（wheel + sdist）"
+
+  # 消费方声明面：发版不是终点，**消费方**还欠一次声明面升级。
+  # allin 仓的 pin / README / 架构图三处版本声明若停在旧版 ⇒ check_deps_pin
+  # （声明 ↔ 实装）、check_readme_refs（门面真值）、check_arch_assets（图 ↔ 实装）
+  # 三条同时判红 —— 而那三条红的成因不在 allin 仓代码，是「发了版没升声明面」的欠账。
+  # 2026-12-01 实测：公共核发 2.5.29 后这三条立刻全红。
+  #
+  # 这里**只提示，不跨仓改文件**：声明面是 allin 仓的对外口径，该由那边入库。
+  # 自动化的那一半在 allin 仓：.github/workflows/sync-versions.yml 定时查、落后开 PR。
+  echo ""
+  echo "== 下一步：消费方声明面待同步 =="
+  echo "   在 allin 仓根跑：python tools/gate/sync_declared_versions.py"
+  echo "   （会自动对齐 pin / README / 架构图；不改代码、不推送，审阅后入库）"
+  echo "   或等 allin 仓的 sync-versions 工作流定时发现落后后开 PR。"
 else
   echo "== 仅构建校验；加 --upload 才上传"
 fi
