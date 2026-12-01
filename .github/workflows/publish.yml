@@ -1,0 +1,66 @@
+name: publish
+
+# PyPI 发布（Trusted Publishing / OIDC，零长期令牌，自动附 PEP 740 attestation）。
+# tag = 唯一发布闸门。前置：pypi.org/manage/project/allin-governance/
+# settings/publishing/ 添加 trusted publisher（四字段逐字一致）：
+#   Owner=siwpan95  Repository=allin-governance  Workflow=publish.yml  Environment=pypi
+#
+# 判据与本地发版线同源：`allin-governance publish check/build/verify`
+# （版本多源一致 + 双产物 + 各装一次），不让 CI 出现「第二条无判据的发布路径」。
+# build 与 publish 同 job 的裁定与 agent 仓同（wheel 不可复现，见 agent publish.yml）。
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: 判据 → 构建 → Trusted Publishing 上传 PyPI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: 版本与 tag 匹配（pyproject 静态声明）
+        run: |
+          PKG=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          TAG="${GITHUB_REF_NAME#v}"
+          echo "pyproject=$PKG tag=$TAG"
+          if [ "$PKG" != "$TAG" ]; then
+            echo "::error::pyproject 版本（$PKG）与 tag（$TAG）不一致——先 bump 再打 tag"
+            exit 1
+          fi
+
+      - name: 发版判据（与本地同一条命令链）
+        run: |
+          python -m pip install --quiet --upgrade pip build twine
+          python -m pip install --quiet -e .
+          allin-governance publish check
+          allin-governance publish build
+          allin-governance publish verify
+
+      - name: 上传 PyPI（OIDC，attestations 默认开启）
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: PyPI 落地校验（轮询 JSON API）
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          for i in $(seq 1 18); do
+            if curl -sf "https://pypi.org/pypi/allin-governance/$VER/json" > /dev/null; then
+              echo "PyPI JSON 已出现 allin-governance $VER"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::3 分钟内 PyPI JSON 未出现 allin-governance $VER"
+          exit 1
