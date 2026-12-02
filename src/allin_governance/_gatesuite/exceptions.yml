@@ -105,3 +105,18 @@ exceptions:
     approver: siwpan
     expires: 2027-01-31
     status: open
+  - id: EX-008
+    kind: known-gap
+    gate: machine-trailer
+    target: "1041b579"
+    reason: >-
+      合并远端 DESKTOP-8RSV60V 月账后，machine-ledger 判据出现 UNDETERMINED；
+      由 SIWPAN 以补丁形式补 DESKTOP 分区的未归属计数节，提交已推送到双远端。
+      改写已推送提交会破坏远端不可变性与已发 BOM 锚点。
+    compensating: >-
+      数字由 `machine_ledger.py --month 2026-12 --machine DESKTOP-8RSV60V`
+      现场重算并写入 ledger-counts pin=550e8b9；check_machine_ledger 实测
+      UNDETERMINED=0。本例外只覆盖这一笔跨机补账，后续仍要求 Machine: trailer。
+    approver: siwpan
+    expires: 2027-01-31
+    status: open

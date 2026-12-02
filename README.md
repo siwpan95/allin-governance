@@ -62,7 +62,7 @@ allin-governance --version
 allin-governance facts measure          # 换机第一件事：这台机器长什么样
 ```
 
-当前版本 `2.5.33`（唯一事实源是仓根 `VERSION`；此行与它不一致时 `scripts/release_preflight.py` 判红）。
+当前版本 `2.5.34`（唯一事实源是仓根 `VERSION`；此行与它不一致时 `scripts/release_preflight.py` 判红）。
 `CHANGELOG.md` 是叙事不是版本源：**允许落后，不回填历史**，历史由 git tag 承担（口径见 `ADR-0016`）。
 
 运行时零第三方依赖——治理工具要能在「一台什么都没装的机器」上跑起来。
