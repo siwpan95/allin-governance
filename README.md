@@ -39,6 +39,11 @@ allin 仓根时直接 exit 2 并说明边界，而不是拿一个必然错误的
 
 所有子命令接受 `--root <目录>` 与位置参数两种写法（1.1.2 起统一）。
 
+### 治理文档
+
+- [`SECURITY_REMEDIATION_TEMPLATE.md`](docs/SECURITY_REMEDIATION_TEMPLATE.md)：安全尽调 Fixed / Still open 双栏模板。
+- [`CONFIG_EVOLUTION.md`](docs/CONFIG_EVOLUTION.md)：配置只增字段 + 标志门控、关闭要可见。
+
 ### 发布链路 → [`PUBLISHING.md`](PUBLISHING.md)
 
 建仓、推送、发版原本散在三处（allin 的 gitee 工具 + 包内 github + 包仓脚本），
