@@ -1,6 +1,6 @@
 # 配置演进条款：只增字段 + 标志门控
 
-适用范围：四仓的 schema / 配置 / manifest / contract / registry 字段演进。  
+适用范围：四仓的 schema / 配置 / manifest / contract / registry 字段演进。
 借鉴 XJ380 `BOOT_CONFIG` 的“旧前缀 + 标志门控版本化尾巴”，**不借鉴**其
 `BUILTIN_XHCI` 四信号 / 三求值时机 / 一死变量 / 两静默方向。
 

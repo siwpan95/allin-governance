@@ -1,5 +1,14 @@
 # 变更记录
 
+## 2.5.32 — 2026-12-02
+
+### preset 关闭可见与治理模板
+
+- g14 新增 `disabled-opaque`：preset 中 `disabled: true` 必须在同一行带
+  `# off_reason: <理由>`；六处禁用插件已补理由。
+- 新增 `docs/SECURITY_REMEDIATION_TEMPLATE.md`（Fixed / Still open 双栏）
+  与 `docs/CONFIG_EVOLUTION.md`（只增字段 + 标志门控 + 关闭要可见），README 收录入口。
+
 ## 2.5.31 — 2026-12-02
 
 ### repocheck 规则 5 内容级许可证判据
