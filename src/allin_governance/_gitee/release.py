@@ -371,6 +371,15 @@ def cmd_selfcheck(args, token):
         check("origin 推断 owner/name", (fake.owner, fake.name) == ("acme", "widget"),
               "%r/%r" % (fake.owner, fake.name))
 
+        # ⑤d 没有 origin 时，显式 --owner/--name 必须直接通过（不能再去摸 remote）
+        explicit = _A("release", repo_b)
+        explicit.owner, explicit.name = "acme", "gadget"
+        with contextlib.redirect_stdout(io.StringIO()):
+            derive_identity(explicit)
+        check("无 origin 时显式 owner/name 生效",
+              (explicit.owner, explicit.name) == ("acme", "gadget"),
+              "%r/%r" % (explicit.owner, explicit.name))
+
         subprocess.run(["git", "-C", repo_b, "remote", "add", "origin",
                         "git@github.com:someone/other.git"], check=True)
         fake_b = _A("release", repo_b)
@@ -449,7 +458,7 @@ def cmd_selfcheck(args, token):
         os.chdir(saved)
         shutil.rmtree(root, ignore_errors=True)
 
-    total = 10
+    total = 15
     print("SELFCHECK_%s (%d/%d)" % ("PASSED" if not fails else "FAILED",
                                     total - len(fails), total))
     return 0 if not fails else 1

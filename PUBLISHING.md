@@ -59,6 +59,17 @@ git ls-remote origin refs/heads/master
 git ls-remote github refs/heads/master
 ```
 
+**owner/name 与令牌纪律**（2026-12-02 补）：
+- `create` 必须显式 `--owner`（组织时可换 owner）与 `--name`；仓库尚不存在，没有 remote 可推。
+- `remote/public/release/attach/upload/status` 缺省从 `origin` 的
+  `gitee.com/<owner>/<repo>.git` 推断；**没有 origin 或 origin 不是 Gitee** 时必须显式
+  `--owner <owner> --name <repo>`，工具会 exit 2 并说明两种修法，绝不猜一个仓。
+- 令牌取 `--token` / `GITEE_TOKEN` / `--token-file`；缺令牌现在会直接打印
+  `[ERR] 没给令牌。用 --token / --token-file，或设环境变量 GITEE_TOKEN。`，不再静默 exit 1。
+- Gitee API 的 Release 路径是 `POST /repos/{owner}/{repo}/releases`，附件是
+  `POST /repos/{owner}/{repo}/releases/{id}/attach_files`；`owner/repo` 是路径的必需部分，
+  所以「靠猜」从一开始就是错的。
+
 **四条硬规矩**（都吃过大亏）：
 
 1. **远端 URL 里不许嵌令牌**。`git remote add` 时用

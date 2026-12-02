@@ -1,5 +1,14 @@
 # 变更记录
 
+## 2.5.33 — 2026-12-02
+
+### Gitee 发版链路：显式身份与响亮失败
+
+- `gitee` 子命令缺令牌时不再静默 exit 1：`SystemExit("...")` 的字符串原因统一打印到 stderr。
+- `derive_identity` 自检新增「无 origin + 显式 --owner/--name」正例；没有 origin 且未显式给身份时仍 exit 2，并打印两种修法。
+- `PUBLISHING.md` 写明 Release / attach_files API 路径与 owner/repo 必填性；没有 origin 时必须显式身份。
+- 165 tests passed；`gitee selfcheck` 15/15。
+
 ## 2.5.32 — 2026-12-02
 
 ### preset 关闭可见与治理模板

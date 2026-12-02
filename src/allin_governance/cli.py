@@ -34,6 +34,25 @@ from . import _stdio, __version__
 __all__ = ["main", "SUBCOMMANDS"]
 
 
+def _exit_code_from_systemexit(exc: SystemExit) -> int:
+    """把 `SystemExit(code)` 折成进程退出码，**字符串原因必须打印**。
+
+    历史 bug：包入口统一 `except SystemExit` 后只做 `int(code) if isinstance(code, int) else 1`，
+    于是 `raise SystemExit("[ERR] 没给令牌...")` 被调用方吞成静默 exit 1 ——
+    「失败」能被看见，但「为什么失败」消失，这是最坏的一种失败。
+    argparse 的 `--help`（code=0）与参数错误（code=2）照原样透传，不重复打印。
+    """
+    code = exc.code
+    if isinstance(code, int):
+        return code
+    if code is None:
+        return 0
+    text = str(code)
+    if text:
+        print(text, file=sys.stderr)
+    return 1
+
+
 def _repocheck_dir() -> Path:
     """repocheck 源码目录，两种运行形态各有一个落点。
 
@@ -94,8 +113,7 @@ def _run_repocheck(argv: list[str]) -> int:
 
         return int(repocheck_cli.main(argv))
     except SystemExit as exc:  # argparse 的 --help / 参数错误走 SystemExit，需透传
-        code = exc.code
-        return int(code) if isinstance(code, int) else (0 if code is None else 1)
+        return _exit_code_from_systemexit(exc)
     finally:
         # 不留污染：本次调用结束后把这一个条目摘掉
         if added:
@@ -427,8 +445,7 @@ def _cmd_github(argv: list[str]) -> int:
             return sync_repos.main(argv[1:])
         return github_release.main(argv)
     except SystemExit as exc:  # 两个工具都用 argparse：--help / 参数错误走 SystemExit
-        code = exc.code
-        return int(code) if isinstance(code, int) else (0 if code is None else 1)
+        return _exit_code_from_systemexit(exc)
 
 
 
@@ -450,8 +467,7 @@ def _cmd_gitee(argv: list[str]) -> int:
     try:
         return gitee_release.main(argv)
     except SystemExit as exc:  # argparse 的 --help / 参数错误
-        code = exc.code
-        return int(code) if isinstance(code, int) else (0 if code is None else 1)
+        return _exit_code_from_systemexit(exc)
 
 
 def _cmd_publish(argv: list[str]) -> int:
@@ -465,8 +481,7 @@ def _cmd_publish(argv: list[str]) -> int:
     try:
         return pypi.main(argv)
     except SystemExit as exc:
-        code = exc.code
-        return int(code) if isinstance(code, int) else (0 if code is None else 1)
+        return _exit_code_from_systemexit(exc)
 
 
 
@@ -787,8 +802,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         parsed = parser.parse_args(argv)
     except SystemExit as exc:  # --version / --help / 非法子命令
-        code = exc.code
-        return int(code) if isinstance(code, int) else (0 if code is None else 1)
+        return _exit_code_from_systemexit(exc)
 
     if parsed.subcommand is None:
         parser.print_help()
@@ -802,8 +816,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(handler(parsed.args))  # type: ignore[operator]
     except SystemExit as exc:
-        code = exc.code
-        return int(code) if isinstance(code, int) else (0 if code is None else 1)
+        return _exit_code_from_systemexit(exc)
 
 
 if __name__ == "__main__":
