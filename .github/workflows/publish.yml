@@ -50,7 +50,7 @@ jobs:
           allin-governance publish verify
 
       - name: 上传 PyPI（OIDC，attestations 默认开启）
-        uses: pypa/gh-action-pypi-publish@release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # release/v1 @ 2026-10-20
 
       - name: PyPI 落地校验（轮询 JSON API）
         run: |

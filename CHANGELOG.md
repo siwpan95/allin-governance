@@ -1,9 +1,11 @@
 # 变更记录
 
-## Unreleased
+## 2.5.30 — 2026-12-02
 
-### 独立 pytest 工作流
+### machine-trailer 历史例外 + 独立 pytest 工作流
 
+- 例外台账新增 `EX-007`：覆盖 2026-12-01 历史提交 `a75d9cdc` 缺 `Machine:` trailer；
+  该提交已推送并被后续 BOM/tag 锚定，不改写历史，只按 ADR §D2.4 的例外通道记账。
 - 新增 `.github/workflows/tests.yml`：在 Windows runner 上以 Python 3.11 / 3.13
   跑 `pytest -q`，补上 `release.yml` 只验发布物、不跑源码回归的缺口。
 - 工作流使用 `permissions: contents: read`、完整 SHA 固定的 action 与 20 分钟超时。

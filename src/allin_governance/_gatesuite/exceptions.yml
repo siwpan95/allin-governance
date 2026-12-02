@@ -92,3 +92,16 @@ exceptions:
     approver: siwpan
     expires: 2027-01-31
     status: closed
+  - id: EX-007
+    kind: known-gap
+    gate: machine-trailer
+    target: "a75d9cdc"
+    reason: >-
+      2026-12-01 历史提交改了 DESKTOP-KQABATS 分区但未带 Machine: trailer；
+      该提交已推送且被后续 BOM/tag 锚定，改写历史会破坏已发布引用。
+    compensating: >-
+      machine_ledger 已按路径证据记录该提交的归属；2026-12-01 起新提交仍由
+      check_machine_trailer 强制要求 trailer，本例外只覆盖这一笔历史。
+    approver: siwpan
+    expires: 2027-01-31
+    status: open
