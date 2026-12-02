@@ -1,5 +1,13 @@
 # 变更记录
 
+## Unreleased
+
+### 独立 pytest 工作流
+
+- 新增 `.github/workflows/tests.yml`：在 Windows runner 上以 Python 3.11 / 3.13
+  跑 `pytest -q`，补上 `release.yml` 只验发布物、不跑源码回归的缺口。
+- 工作流使用 `permissions: contents: read`、完整 SHA 固定的 action 与 20 分钟超时。
+
 ## 2.5.29 — 2026-12-01
 
 ### Trusted Publishing 端到端验证版
