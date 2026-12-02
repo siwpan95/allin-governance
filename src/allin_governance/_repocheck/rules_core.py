@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import ast
+import re
 import sys
 import warnings
 from typing import TYPE_CHECKING
 
-from rulebase import CheckResult, Rule, Severity
+from rulebase import PASS, CheckResult, Rule, Severity
 
 if TYPE_CHECKING:  # pragma: no cover
     from scanctx import ProjectContext
@@ -197,12 +198,42 @@ def _check_deps(ctx: "ProjectContext") -> CheckResult:
     return CheckResult.bad("无 " + " / ".join(DEP_MARKERS))
 
 
+#: 规则 5 的内容级判据：只认**全文** SPDX 标识（含 Python `#` 前缀），空集不是 Pass。
+#: XJ380 的 `check_ext4_sources.py:34` 只认 `//`/`/*`/`*`，直接搬会漏 Python 的 `#`。
+SPDX_LINE = re.compile(
+    r"(?m)^\s*(?:#|//|/\*+|\*+)?\s*SPDX-License-Identifier\s*:\s*([A-Za-z0-9.+-]+)",
+    re.I,
+)
+COPYLEFT_MARK = re.compile(
+    r"\b(?:AGPL|GPL|LGPL|MPL|SSPL|CC-BY-SA)(?:[- ][123](?:\.[01])?)?(?:-only|-or-later)?\b",
+    re.I,
+)
+
+
 def _check_license(ctx: "ProjectContext") -> CheckResult:
-    """规则 5：根目录应有 LICENSE* / LICENCE* / COPYING* / COPYRIGHT*。"""
+    """规则 5：根目录有许可证文件，且内容是**可识别的许可证文本**。
+
+    2026-12-02 补强：原实现只看文件名存在，任意占位文本都能骗过规则 5。
+    现在全文扫描 SPDX 标识；无 SPDX 时用规则 9 的许可证识别器。copyleft 不是
+    自动失败（GPL 项目合法存在），但必须被识别为许可证而不是占位文本；
+    与项目声明的交叉一致性由规则 10 裁决。
+    """
     hit = ctx.root_startswith(*LICENSE_PREFIXES)
-    if hit:
-        return CheckResult.ok()
-    return CheckResult.bad("根目录无 LICENSE*/LICENCE*/COPYING*/COPYRIGHT*")
+    if not hit:
+        return CheckResult.bad("根目录无 LICENSE*/LICENCE*/COPYING*/COPYRIGHT*")
+    text = ctx.text(hit)
+    if text is None:
+        return CheckResult.bad(f"{hit} 不可读")
+    identifiers = {m.strip() for m in SPDX_LINE.findall(text)}
+    if identifiers:
+        # 多 SPDX 声明合法（双许可/例外组合）；只要求非空，不要求精确单项。
+        marks = sorted(COPYLEFT_MARK.findall(text))
+        return CheckResult(PASS, detail=f"SPDX={','.join(sorted(identifiers))}"
+                                        + (f"; copyleft={','.join(sorted(set(marks)))}" if marks else ""))
+    from rules_docs import identify_license  # 延迟导入，避免模块级循环
+    if identify_license(text):
+        return CheckResult(PASS, detail="许可证正文可识别")
+    return CheckResult.bad(f"{hit} 无可识别 SPDX 或许可证正文（内容级判据）")
 
 
 # ---------------------------------------------------------------------------

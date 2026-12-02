@@ -391,6 +391,20 @@ def test_inline_engine_without_patch(tmp_path):
 # 规则 9-16：文档类
 # ---------------------------------------------------------------------------
 
+def test_license_rule5_requires_content_not_just_filename(tmp_path):
+    files = good()
+    files["LICENSE"] = "license placeholder\n"
+    st = status_map(run_on(tmp_path, files))
+    assert st[5] == "fail"
+
+
+def test_license_rule5_accepts_python_spdx_prefix(tmp_path):
+    files = good()
+    files["LICENSE"] = "# SPDX-License-Identifier: MIT-0\nPermission is granted.\n"
+    st = status_map(run_on(tmp_path, files))
+    assert st[5] == "pass"
+
+
 def test_license_unrecognized(tmp_path):
     files = good()
     files["LICENSE"] = "保留所有权利。All rights reserved.\n"
