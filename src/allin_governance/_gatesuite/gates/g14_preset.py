@@ -48,6 +48,9 @@ END = "<!-- GOVERNANCE:END -->"
 DRIVE_PATH = re.compile(r"[A-Za-z]:[\\/]")
 PLUGIN_NAME = re.compile(r"^\s+name: '([^']+)'\s*$", re.MULTILINE)
 GATE_ID = re.compile(r"`(g\d\d-[a-z-]+)`")
+#: XJ380 的教训：关闭的功能必须让调用方察觉。preset 里任何 disabled: true
+#: 都必须在同一行带 `# off_reason: ...`，否则能力被静默摘掉而没人知道。
+DISABLED_LINE = re.compile(r"^\s*disabled:\s*(.+?)(?:\s+#\s*off_reason:\s*(\S.*))?$")
 REQUIRED_REFERENCES = ("docs/INDEX.md", "docs/规范/SPEC-001-铁律.md", "docs/规范/SPEC-002-协作工作流程.md", "docs/事实源/机器分区索引.md")
 REQUIRED_DECLARATIONS = ("- id: preset-allin", "name: '@deepseek-ai/dsh-agent-preset'", "id: allin", "order: 5")
 
@@ -166,6 +169,14 @@ def scan(root: Path, registry_path: Path, profile: Path | None = None) -> Report
     for declaration in REQUIRED_DECLARATIONS:
         if declaration not in text:
             report.block("declaration", label, 0, f"missing declaration: {declaration}")
+
+    for number, line in enumerate(text.splitlines(), start=1):
+        m = DISABLED_LINE.match(line)
+        if not m or str(m.group(1) or "").strip().lower() not in ("true", "yes"):
+            continue
+        if not (m.group(2) or "").strip():
+            report.block("disabled-opaque", label, number,
+                         "disabled: true 必须在同一行带 # off_reason: <理由>，关闭要可见")
 
     if BEGIN not in text or END not in text:
         report.block("markers", label, 0, "the governance block markers are not both present")
@@ -309,6 +320,11 @@ def selfcheck() -> int:
 
     drifted = base.replace("          - id: agent-instructions\n"
                            "            name: '@deepseek-ai/dsh-agent-instructions'\n", "")
+    silent_off = base.replace("          - id: agent-instructions\n"
+                              "            name: '@deepseek-ai/dsh-agent-instructions'\n",
+                              "          - id: agent-instructions\n"
+                              "            name: '@deepseek-ai/dsh-agent-instructions'\n"
+                              "            disabled: true\n")
 
     cases = [
         Case("a mountable preset that matches the shipped sequence", preset_files(base), expect="clean"),
@@ -318,6 +334,8 @@ def selfcheck() -> int:
              by="machine-path"),
         Case("a plugin sequence that no longer matches the shipped preset", preset_files(drifted),
              by="capability-drift"),
+        Case("a plugin disabled without a visible reason", preset_files(silent_off),
+             by="disabled-opaque"),
         Case("a persona naming an unregistered gate",
              preset_files(base.replace("`g00-meta`", "`g99-ghost`")), by="unknown-gate"),
         Case("a profile whose local bundle resolves",
