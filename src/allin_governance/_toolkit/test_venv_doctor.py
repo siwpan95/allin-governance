@@ -1,14 +1,20 @@
 """venv 体检/修复/重建的判据测试（只用临时目录，不碰真实环境）。"""
 
+import os
 from pathlib import Path
 
 from .venv_doctor import check, find_venv, rebuild
 
+# 夹具必须跟产品代码同一平台分支（venv_doctor.find_venv 按 os.name 找
+# Scripts/python.exe 或 bin/python）。此前硬编码 Windows 布局，
+# 容器层（Linux）跑 4 条全红——2026-12-03 KQABATS 首跑实测定性：夹具缺陷。
+
 
 def _fake_venv(root: Path, *, broken_home: bool = False) -> Path:
     venv = root / ".venv"
-    (venv / "Scripts").mkdir(parents=True)
-    (venv / "Scripts" / "python.exe").write_bytes(b"")
+    py_rel = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+    (venv / Path(py_rel).parent).mkdir(parents=True)
+    (venv / py_rel).write_bytes(b"")
     home = str(root / "missing-python") if broken_home else str(root)
     (venv / "pyvenv.cfg").write_text(f"home = {home}\nversion = 3.13.0\n", encoding="utf-8")
     return venv
