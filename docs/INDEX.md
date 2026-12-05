@@ -1,0 +1,13 @@
+<!-- generated-by: allin-PKM/scripts/gen_index.py -->
+# 文档索引（allin-governance）
+
+> **本文件自动生成，请勿手改**——改了会被下一次生成覆盖。
+> 重新生成：`python allin-PKM/scripts/gen_index.py --repo <本仓> --write`
+> 收录 **2** 份（不含本文件与 README）。
+
+## （顶层）
+
+| 文档 | 标题 | 一句话 |
+|---|---|---|
+| [`CONFIG_EVOLUTION.md`](CONFIG_EVOLUTION.md) | 配置演进条款：只增字段 + 标志门控 | 1. **只增字段，不改语义**：已有字段名、类型、默认值不得重写；需要新语义就加新字段。2. **扩展靠标志门控**：… |
+| [`SECURITY_REMEDIATION_TEMPLATE.md`](SECURITY_REMEDIATION_TEMPLATE.md) | 安全尽调模板：Fixed / Still open 双栏 | 用途：对外/对上汇报一个仓的安全整改状态时，**已修**和**仍未解决**必须并列。 |
