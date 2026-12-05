@@ -1,5 +1,19 @@
 # 变更记录
 
+## 2.5.35 — 2026-12-05
+
+### baseline 随判定根走：台账不再进包（P4 / SPEC-206 §4）
+
+- 14 个门禁（g01/g03/g04/g05/g06/g07/g08/g09/g11/g12/g13/g16/g17/g18/g20）缺省
+  baseline 统一接入 `govlib.baseline_path(root, GATE, args.baseline)`（g19 自
+  2026-11-25 的同款口径，g15 局部函数同步改造）：显式 `--baseline` > 仓内既有 >
+  仓内默认落点 `tools/gate/governance/baseline/`。
+- 包内 5 份实例台账（g01/g03/g07/g08/g09）迁回 allin 仓；包内 `baseline/` 只留
+  出厂模板；孤儿文件 `hardcoded_gate_baseline.csv` 随迁存档（包内零代码引用）。
+- 实测：g03 判 allin blocking 0（22 条存量接受正确接管）；判 governance 自身
+  blocking 13 与改动前逐字一致（git stash 对照，夹具自引用悖论属存量显形）。
+- 160 tests passed。
+
 ## 2.5.34 — 2026-12-02
 
 ### machine-trailer 例外
