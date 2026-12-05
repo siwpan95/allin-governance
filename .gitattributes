@@ -1,0 +1,5 @@
+# 换行约定（2026-12-06，P2-1）：入库与检出一律 LF
+# 由来：两仓此前依赖全局 autocrlf=true，工作区 CRLF、索引 LF——
+# 同一份文件"两个说法"（eol 债）。此文件把它钉成一份：text=auto 判文本，
+# eol=lf 强制检出 LF；存量 blob 已是 LF，本文件不改变任何已有 blob。
+* text=auto eol=lf
