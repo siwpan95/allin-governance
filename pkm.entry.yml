@@ -1,0 +1,17 @@
+# 知识资产声明 —— allin-governance 仓（面向 allin 的能力层）
+# 联邦视图只引用本文件；本仓是这些资产的唯一权威。
+schema: pkm/entry/v0
+repo: allin-governance
+role: 面向 allin 的能力层（scan --catalog / facts / 门禁）
+owner: SIWPAN
+assets:
+  - path: docs/INDEX.md
+    kind: index
+    freshness: generated        # PKM gen_index.py 生成，pkm-index 检查项守漂移
+    expires: never
+  - path: docs/CONFIG_EVOLUTION.md
+    kind: spec
+    freshness: 90d
+    expires: never
+knowledge:
+  toolkit: none
