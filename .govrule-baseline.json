@@ -1,0 +1,21 @@
+# written: 2026-12-06T07:32:53+08:00 commit: none reason: P0/P2 收口后基线(2026-12-06, govrule 2.2.2)
+# keys: 19
+g01.dead-root|CHANGELOG.md|554
+g01.dead-root|PUBLISHING.md|110
+g01.dead-root|src/allin_governance/_gatesuite/RULES.md|63
+g01.dead-root|src/allin_governance/_gatesuite/RULES.md|83
+g01.dead-root|src/allin_governance/_repocheck/README.md|20
+g01.dead-root|src/allin_governance/_repocheck/README.md|31
+g01.dead-root|src/allin_governance/_repocheck/README.md|34
+g01.dead-root|src/allin_governance/_repocheck/README.md|44
+g01.dead-root|src/allin_governance/_repocheck/test_fixtures.py|82
+g01.dead-root|src/allin_governance/_repocheck/test_scanner.py|373
+g01.dead-root|src/allin_governance/_repocheck/test_scanner.py|625
+g01.dead-root|src/allin_governance/_repocheck/test_scanner.py|635
+g01.dead-root|src/allin_governance/_repocheck/test_scanner.py|644
+g01.dead-root|src/allin_governance/_repocheck/test_scanner.py|653
+g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|51
+g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|52
+g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|53
+g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|59
+g03.credentials|src/allin_governance/_toolkit/test_repocheck_shape.py|82
