@@ -871,7 +871,7 @@ def main(argv: list[str]) -> int:
         return selfcheck()
 
     root = Path(args.root).resolve() if args.root else govlib.repo_root()
-    baseline_path = Path(args.baseline) if args.baseline else govlib.GOVERNANCE_DIR / "baseline" / f"{GATE}.txt"
+    baseline_path = Path(args.baseline) if args.baseline else govlib.baseline_path(root, GATE, args.baseline)
     # 夹具树是临时目录：`machine_scan_roots()` 会把它的父目录（%TEMP%）当机器工作区浅扫，
     # 结果扫到别人的仓库、报出与夹具无关的命中（实测 213 条）。只在显式要求时关掉。
     report = scan(root, machine_roots=[] if args.no_machine_plaintext else None)

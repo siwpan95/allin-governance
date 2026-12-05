@@ -365,8 +365,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ENV
     report = run(str(root), args)
 
-    baseline_path = Path(args.baseline) if args.baseline else (
-        govlib.GOVERNANCE_DIR / "baseline" / "g16-skill-preset-parity.txt")
+    baseline_path = govlib.baseline_path(root, "g16-skill-preset-parity", args.baseline)
     baseline = govlib.Baseline(baseline_path).load()
     if args.write_baseline:
         baseline.write(report.findings)

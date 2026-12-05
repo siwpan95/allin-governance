@@ -382,7 +382,7 @@ def main(argv: list[str]) -> int:
 
     root = Path(args.root).resolve() if args.root else govlib.repo_root()
     platform = args.platform or ("nt" if sys.platform == "win32" else "posix")
-    baseline_path = Path(args.baseline) if args.baseline else govlib.GOVERNANCE_DIR / "baseline" / f"{GATE}.txt"
+    baseline_path = Path(args.baseline) if args.baseline else govlib.baseline_path(root, GATE, args.baseline)
     report = scan(root, platform=platform, include_docs=args.include_docs, deep=args.deep)
 
     baseline = Baseline(baseline_path)

@@ -4,4 +4,3 @@
 # reason: 2.4.x 格式迁移，内容未变
 # count:<n> <key> —— 抑制额度：同一键最多抑制 n 条，超量则整组全报（ESLint 口径）。
 # 刷新前逐条复核：python governance/gates/<gate>.py --no-baseline --list-all
-count:1 docs/记录/交接/2026-08.md|20d1bcc665103dbb|snapshot-without-expiry

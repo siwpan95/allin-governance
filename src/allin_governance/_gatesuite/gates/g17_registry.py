@@ -359,8 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ENV ERROR: root 不存在：{root}")
         return EXIT_ENV
     report = run(str(root), args)
-    baseline_path = Path(args.baseline) if args.baseline else (
-        govlib.GOVERNANCE_DIR / "baseline" / "g17-registry.txt")
+    baseline_path = govlib.baseline_path(root, "g17-registry", args.baseline)
     baseline = govlib.Baseline(baseline_path).load()
     if args.write_baseline:
         baseline.write(report.findings)

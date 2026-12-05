@@ -151,7 +151,7 @@ def main(argv: list[str]) -> int:
         return selfcheck()
 
     root = Path(args.root).resolve() if args.root else govlib.repo_root()
-    baseline_path = Path(args.baseline) if args.baseline else govlib.GOVERNANCE_DIR / "baseline" / f"{GATE}.txt"
+    baseline_path = Path(args.baseline) if args.baseline else govlib.baseline_path(root, GATE, args.baseline)
     report = scan(root, deep=args.deep)
     baseline = Baseline(baseline_path)
     if args.write_baseline:

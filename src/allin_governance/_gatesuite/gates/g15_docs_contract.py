@@ -364,10 +364,10 @@ def run(root: str, args) -> Report:
 
 
 def baseline_path(root: str) -> str:
-    # The governance tree lives under tools/gate/governance/; resolve its baseline
-    # from this file's location, not from the repo root, so it works wherever the
-    # subtree is placed.
-    return str(govlib.GOVERNANCE_DIR / "baseline" / "g15-docs-contract.txt")
+    # 2026-12-05（P4）：从包内位置改为按**判定根**解析（与 govlib.baseline_path
+    # 同一口径，g19 同款）。旧写法把台账锚在包的安装位置 —— site-packages 里的
+    # 基线不进 git，不可评审、不可版本化，棘轮只剩「有个文件被读了」。
+    return str(govlib.baseline_path(Path(root), "g15-docs-contract", None))
 
 
 def load_baseline(root: str) -> set[str]:

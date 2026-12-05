@@ -184,7 +184,7 @@ def main(argv: list[str]) -> int:
             args.range = f"{upstream}..HEAD"
         else:
             args.rev = "HEAD"
-    baseline_path = Path(args.baseline) if args.baseline else govlib.GOVERNANCE_DIR / "baseline" / f"{GATE}.txt"
+    baseline_path = Path(args.baseline) if args.baseline else govlib.baseline_path(root, GATE, args.baseline)
     report = scan(root, revision=args.rev, revision_range=args.range)
     baseline = Baseline(baseline_path)
     if args.write_baseline:
