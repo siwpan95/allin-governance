@@ -1,5 +1,5 @@
-# written: 2026-12-06T07:32:53+08:00 commit: none reason: P0/P2 收口后基线(2026-12-06, govrule 2.2.2)
-# keys: 19
+# written: 2026-12-06T07:48:17+08:00 commit: none reason: g15 排除历史树 + g03 夹具 allow（2026-12-06）
+# keys: 18
 g01.dead-root|CHANGELOG.md|554
 g01.dead-root|PUBLISHING.md|110
 g01.dead-root|src/allin_governance/_gatesuite/RULES.md|63
@@ -18,4 +18,3 @@ g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|51
 g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|52
 g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|53
 g01.dead-root|src/allin_governance/_toolkit/test_venv_doctor.py|59
-g03.credentials|src/allin_governance/_toolkit/test_repocheck_shape.py|82

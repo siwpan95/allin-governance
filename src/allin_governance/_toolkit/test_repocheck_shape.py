@@ -79,7 +79,7 @@ def test_monorepo_profile_keeps_discovery(tmp_path):
 # 都是「同行注释放行」。本套件既有标记 `gov-credentials: allow` 被
 # `allin/scripts/scan-secrets.sh` 认可，repocheck 却不认 —— 同一行两条判据结论相反。
 # ---------------------------------------------------------------------------
-_SECRET_LINE = "TOKEN='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'"
+_SECRET_LINE = "TOKEN='ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'"  # gov-credentials: allow
 
 
 class _StubGit:
