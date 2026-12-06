@@ -14,4 +14,8 @@ assets:
     freshness: 90d
     expires: never
 knowledge:
+  refs:
+    - repo: govrule
+      path: rules
+      why: 通用判据（gatesuite 之外的规则）
   toolkit: none

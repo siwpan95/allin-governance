@@ -296,7 +296,7 @@ g03 / g05 的提示里去掉了 `~/.dsvault`、`facts/machine/<id>`、`boundary`
 改成「删掉旧值 / `git rm --cached` / 移到专门的 facts 目录」这种可直接执行的说法。
 
 ### 又一次「门禁判自己」
-`_HEX_RUN` 的字符类里含 `F:/`，被 g01 当成盘符；带进目标仓后立刻红。已加行内标记。
+`_HEX_RUN` 的字符类里含 `<F_DRIVE>/`，被 g01 当成盘符；带进目标仓后立刻红。已加行内标记。
 同类问题这是第二次——**门禁源码本身也在被扫范围内**。
 
 ## 2.5.15 — 2026-11-29
@@ -551,7 +551,7 @@ allin-governance venv rebuild --root <仓根> [--dry-run]   # 旧环境改名保
 `scan` 此前只报项目数与重复检出，消费方无法据此登记。新增：
 
 ```
-allin-governance scan --catalog --root G:/repos [--out catalog.json]
+allin-governance scan --catalog --root <REPOS_ROOT> [--out catalog.json]
 ```
 
 产出 `allin-governance/discovery-catalog/v1`：每仓的 id/path/checkout/launch（探针）
@@ -584,7 +584,7 @@ allin-governance scan --catalog --root G:/repos [--out catalog.json]
 
 ### `scan`：三处不足按业界口径补齐
 
-2026-11-26 整盘实战（`scan --root G:/`）暴露的问题，逐条对照业界做法修：
+2026-11-26 整盘实战（`scan --root <G_DRIVE>/`）暴露的问题，逐条对照业界做法修：
 
 | 不足 | 修法 | 依据 |
 | --- | --- | --- |

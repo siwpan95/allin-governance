@@ -17,7 +17,7 @@
 现实，而 OpenSSF Scorecard 这类工具需要联网和仓库权限。repocheck 的定位是
 **本地批量体检**：
 
-- 一条命令扫完 `G:\repos` 下 100+ 个仓库，各自打分、并列问题清单；
+- 一条命令扫完 `<REPOS_ROOT>` 下 100+ 个仓库，各自打分、并列问题清单；
 - 结果能直接进 CI（`--fail-on error` 返回非零退出码）；
 - 能查出「仓库迁移后残留的旧路径」「内联引擎副本缺补丁记录」这类本地特有纪律问题。
 
@@ -28,10 +28,10 @@
 python main.py
 
 # 命令行体检一个根目录
-python main.py G:/repos
+python main.py <REPOS_ROOT>
 
 # 只看 warn 及以上，并同时导出 HTML
-python main.py G:/repos --min-severity warn --format html -o report.html
+python main.py <REPOS_ROOT> --min-severity warn --format html -o report.html
 
 # 进 CI：发现 error 级问题就失败
 python main.py . --fail-on error
@@ -41,7 +41,7 @@ python main.py . --fail-on error
 
 ```bash
 pip install -e ".[full]"     # full = 可选增强依赖，见下文
-repocheck G:/repos
+repocheck <REPOS_ROOT>
 ```
 
 ## 命令行
