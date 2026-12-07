@@ -1,5 +1,14 @@
 # 变更记录
 
+## 2.5.36 — 2026-12-07
+
+### venv shared：跨仓共享环境计划（公共核）
+
+- `allin-governance venv shared --root <repos> --env <venv> [--only a,b]`
+  扫一层源码仓，读取 `requires-python` / 依赖数，输出 eligible / blocked 与安装清单；
+- 安装命令钉目标环境解释器，不在公共核里执行；由 allin `tools shared-env apply` 刷新；
+- 新增 `plan_shared` 单测：仓发现、requirements 回退、安装清单。
+
 ## 2.5.35 — 2026-12-05
 
 ### baseline 随判定根走：台账不再进包（P4 / SPEC-206 §4）
