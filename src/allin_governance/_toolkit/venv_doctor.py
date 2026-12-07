@@ -268,7 +268,8 @@ def plan_shared(root: Path, env: Path, only: set[str] | None = None) -> dict:
                "reason": "" if ok else f"requires-python {req} > env {version}"}
         projects.append(row)
         (eligible if ok else blocked).append(child.name)
-    install = [f'python -m pip install -e "{item["root"]}"' for item in projects if item["eligible"]]
+    py = str(_python(env))
+    install = [f'"{py}" -m pip install -e "{item["root"]}"' for item in projects if item["eligible"]]
     return {"env": str(env), "python": version or "unavailable",
             "projects": projects, "eligible": eligible, "blocked": blocked,
             "install": install,
