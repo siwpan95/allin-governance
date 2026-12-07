@@ -207,16 +207,96 @@ def upgrade_in_place(root: Path, *, base: str | None = None) -> dict:
             "after_issues": state["issues"]}
 
 
+
+def _requires_python(project: Path) -> str:
+    pyproject = project / "pyproject.toml"
+    if not pyproject.is_file():
+        return ""
+    try:
+        import tomllib
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        return str(data.get("project", {}).get("requires-python", ""))
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _project_deps(project: Path) -> int:
+    pyproject = project / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            import tomllib
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            return len(data.get("project", {}).get("dependencies", []) or [])
+        except Exception:  # noqa: BLE001
+            return 0
+    req = project / "requirements.txt"
+    if req.is_file():
+        return sum(1 for line in req.read_text(encoding="utf-8", errors="replace").splitlines()
+                   if line.strip() and not line.strip().startswith("#"))
+    return 0
+
+
+def _major_minor(text: str) -> tuple[int, int] | None:
+    import re
+    m = re.search(r"(\d+)\.(\d+)", text)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _env_version(env: Path) -> str:
+    py = _python(env)
+    rc, out = _run(py, ["--version"], 15)
+    return out.strip().replace("Python ", "") if rc == 0 else ""
+
+
+def plan_shared(root: Path, env: Path, only: set[str] | None = None) -> dict:
+    """扫描 root 下一层源码仓，给出「并入共享环境」的计划；不执行安装。"""
+    version = _env_version(env)
+    env_mm = _major_minor(version)
+    projects, eligible, blocked = [], [], []
+    for child in sorted(root.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if only and child.name not in only:
+            continue
+        if not ((child / "pyproject.toml").is_file() or (child / "requirements.txt").is_file()):
+            continue
+        req = _requires_python(child)
+        req_mm = _major_minor(req)
+        ok = not (req_mm and env_mm and req_mm > env_mm)
+        row = {"name": child.name, "root": str(child), "requires_python": req or "-",
+               "dependencies": _project_deps(child), "eligible": ok,
+               "reason": "" if ok else f"requires-python {req} > env {version}"}
+        projects.append(row)
+        (eligible if ok else blocked).append(child.name)
+    install = [f'python -m pip install -e "{item["root"]}"' for item in projects if item["eligible"]]
+    return {"env": str(env), "python": version or "unavailable",
+            "projects": projects, "eligible": eligible, "blocked": blocked,
+            "install": install,
+            "note": "只出计划，不执行；由消费仓（allin）决定刷新时机"}
+
+
 def main(argv: list[str] | None = None) -> int:
+
     import argparse
     ap = argparse.ArgumentParser(prog="venv", description="虚拟环境体检 / 修复 / 重建")
-    ap.add_argument("action", choices=["check", "repair", "rebuild", "upgrade-in-place"])
+    ap.add_argument("action", choices=["check", "repair", "rebuild", "upgrade-in-place", "shared"])
     ap.add_argument("--root", default=".", help="仓根（默认当前目录）")
     ap.add_argument("--json", action="store_true", help="机读输出")
     ap.add_argument("--dry-run", action="store_true", help="rebuild 只打印计划")
     ap.add_argument("--base", default=None, help="基准解释器（默认当前解释器；跨仓重建时必须显式给出）")
+    ap.add_argument("--env", default=None, help="shared：共享 venv 路径")
+    ap.add_argument("--only", default="", help="shared：只纳入逗号分隔的仓名")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
+
+    if args.action == "shared":
+        if not args.env:
+            print("shared 需要 --env <共享 venv 路径>", file=sys.stderr)
+            return 2
+        only = {item.strip() for item in args.only.split(",") if item.strip()} or None
+        result = plan_shared(root, Path(args.env).resolve(), only)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0 if result["python"] != "unavailable" else 1
 
     if args.action == "check":
         state = check(root)

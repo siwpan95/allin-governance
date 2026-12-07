@@ -60,3 +60,21 @@ def test_rebuild_refuses_cross_minor(tmp_path):
     res = rebuild(tmp_path)
     assert res["rebuilt"] is False and res["stage"] == "base-mismatch"
     assert venv.exists(), "拒绝重建时不得动旧环境"
+
+
+def test_plan_shared_discovers_pyprojects(tmp_path):
+    from .venv_doctor import plan_shared
+    repo = tmp_path / "repo-a"
+    repo.mkdir()
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname="repo-a"\nrequires-python=">=3.11"\ndependencies=["pyyaml"]\n',
+        encoding="utf-8")
+    other = tmp_path / "repo-b"
+    other.mkdir()
+    (other / "requirements.txt").write_text("numpy\n", encoding="utf-8")
+    (tmp_path / "not-a-repo").mkdir()
+    result = plan_shared(tmp_path, tmp_path / "missing-env")
+    names = {p["name"] for p in result["projects"]}
+    assert names == {"repo-a", "repo-b"}
+    assert result["python"] == "unavailable"
+    assert all(p["dependencies"] >= 1 for p in result["projects"])
