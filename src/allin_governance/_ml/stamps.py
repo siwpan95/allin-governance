@@ -25,7 +25,7 @@
 
 | 戳 | pathspec（相对各自仓根） | 为什么是这些 |
 | --- | --- | --- |
-| `docs_commit` | `规范` `记录/专题` `记录/交接` `事实源` `记录/记忆` | 正是 `load_weak_supervised` 与 `load_memory` 扫的那几处 |
+| `docs_commit` | `规范` `记录/专题` `记录/交接` `事实源`（原含 `记录/记忆`，2026-12-07 解散后移除） | 正是 `load_weak_supervised` 与 `load_memory` 扫的那几处 |
 | `rules_commit` | `src/allin_governance/_ml/fallback.py` | `LABELS` / `_TEXT_RULES` / `normalize_tag` 全在这一个文件里 |
 
 判据一句话：**截指纹要截在「改了它就得重训」的那个文件上，不是截在仓上。**
@@ -35,8 +35,8 @@ from __future__ import annotations
 import pathlib
 import subprocess
 
-#: 语料 pathspec（相对文档枢纽根）
-CORPUS_PATHS = ("规范", "记录/专题", "记录/交接", "事实源", "记录/记忆")
+#: 语料 pathspec（相对文档枢纽根）；2026-12-07 记忆卷解散，`记录/记忆` 移除
+CORPUS_PATHS = ("规范", "记录/专题", "记录/交接", "事实源")
 
 #: 规则 pathspec（相对本仓根）—— 标签口径的唯一实现处
 RULES_PATHS = ("src/allin_governance/_ml/fallback.py",)

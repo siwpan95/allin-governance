@@ -9,7 +9,7 @@
 | 语料源 | 标签来源 | 标签质量 | **但价值** |
 | --- | --- | --- | --- |
 | `docs/规范/事实源/记录` | 路径 | 高 | ❌ 低 —— 按路径归类已有确定性判据，模型是多余的 |
-| **`docs/记录/记忆/*.md`** | 条目里的 `[tag]` | **人工标的，高** | ✅ 高 —— agent 自己写的、会膨胀、会重复 |
+| **`docs/记录/记忆/*.md`**（已解散 2026-12-07） | 条目里的 `[tag]` | **人工标的，高** | ✅ 高 —— agent 自己写的、会膨胀、会重复 |
 | **`docs/事实源/机器/*/月账/*.md`** | 无 tag | —— | ✅ 高（但只有 28 条，暂不可训） |
 
 真正的痛点是：**记忆是 agent 自己产出的，它只会越写越多**（已 359 条），
@@ -68,7 +68,7 @@ def _strip_md(s: str) -> str:
 
 
 def load_memory(docs_root: str | pathlib.Path, with_monthly: bool = True) -> list[Sample]:
-    """抽记忆条目 + 各机月账条目。
+    """抽各机月账条目（记忆卷已于 2026-12-07 解散，其读取逻辑同步移除）。
 
     Args:
         docs_root: 文档枢纽根（含 `记录/`、`事实源/`）。
@@ -84,19 +84,8 @@ def load_memory(docs_root: str | pathlib.Path, with_monthly: bool = True) -> lis
         root = root / "docs"
     out: list[Sample] = []
 
-    mem = root / "记录" / "记忆"
-    if mem.is_dir():
-        for f in sorted(mem.glob("*.md")):
-            for ln in f.read_text(encoding="utf-8", errors="replace").split("\n"):
-                m = _ENTRY.match(ln)
-                if not m:
-                    continue
-                date, tag, body = m.group(1), m.group(2), m.group(3)
-                text = _strip_md(body)
-                if len(text) < MIN_CHARS:
-                    continue
-                out.append(Sample(text, normalize_tag(tag) if tag else "其他",
-                                  f"记录/记忆/{f.name}", date))
+    # 2026-12-07 记忆卷解散：`记录/记忆/` 已删除，记忆条目读取逻辑移除
+    # （历史全文可从 git 历史检出；新教训落点 = 各机事实源 + 用户级长期记忆）。
 
     if with_monthly:
         for f in sorted((root / "事实源" / "机器").glob("*/月账/*.md")):
@@ -154,6 +143,7 @@ def stats(samples: list[Sample]) -> dict[str, int]:
 #: 弱监督语料的来源目录（文档枢纽内相对路径）。
 #: 2026-12-01 加：load_memory 只抽 `记录/记忆/*.md`（实测仅 2 个文件）+ 月账（无 tag 被排除），
 #: 可训仅 266 条（fact 类只有 20 条，直接不能训）。而这四个目录实测有 14,711 段。
+#: 2026-12-07：记忆卷解散，记忆条目读取已移除，load_memory 仅剩月账。
 _WEAK_DIRS = ("规范", "记录/专题", "记录/交接", "事实源")
 
 
