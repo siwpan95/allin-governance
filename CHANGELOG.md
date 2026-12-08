@@ -1,5 +1,17 @@
 # 变更记录
 
+## 2.6.0 — 2026-12-08
+
+### 技能判据上提：g21–g23 + 技术债查重 + P0 工具链
+
+- **g21-doc-audit**：结论型文档 E1–E7（证据锚点、必备章节、严重度排序、无源结论、数量口径、疑点混入），只判 `doc-role: conclusion` 文档。
+- **g22-review-evidence**：评审意见必须带 `置信度 n/10` 与 `file:line`/可验证事实；未验证区只允许 1–3 分，不判严重程度。
+- **g23-skill-routing**：技能触发词 5–12、`auto_load` 豁免、INDEX 唯一来源、禁止清单副本；本机专属技能按 `local-only` 豁免。
+- 三个新门禁接入 `govlib` 双向棘轮：`count:<n>` 额度、纯增长拒绝、过期账单、CI 下人手开关 exit 2。
+- **repocheck 规则 54**：`--techdebt` 追加连续 5 行块 md5 查重，info 级、默认关闭；相邻滑动窗口折叠。
+- **P0 工具链**：`secrets-scan --profile pre-commit`、`venv check --security`（G3/certifi/pip/uv 三面）、`publish check-name` 与 `__file__` 安装位置断言、`deps freshness` 四节体检、`PUBLISHING.md` 429 判读纪律。
+- 212 tests passed。
+
 ## 2.5.36 — 2026-12-07
 
 ### venv shared：跨仓共享环境计划（公共核）
