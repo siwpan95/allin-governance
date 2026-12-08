@@ -216,6 +216,12 @@ def _cmd_scan(argv: list[str]) -> int:
     return scan_repos.main(argv)
 
 
+def _cmd_ports(argv: list[str]) -> int:
+    """端口体检：登记项探活 + 起了未登记（2026-12-09 从 console 插件上提）。"""
+    from .ports import main as ports_main  # noqa: PLC0415
+    return ports_main(argv)
+
+
 def _cmd_materials(argv: list[str]) -> int:
     """materials build|list —— 文档即物料：只建可判真字段。"""
     from ._toolkit import materials  # noqa: PLC0415
@@ -758,6 +764,7 @@ SUBCOMMANDS: dict[str, tuple[str, object]] = {
     "verify": ("复核 init 生成的套装快照是否仍与 GENERATED.json 记载的一致", _cmd_verify),
     "scan": ("发布区扫盘：项目指纹 / 重复检出 / 迁移残留（只报告不处置）", _cmd_scan),
     "deps": ("依赖体检：requirements 声明 · 解释器实装 · 仓内 import 三者对账", _cmd_deps),
+    "ports": ("端口体检：登记项探活 + 起了未登记检出（只读 docs/事实源/ports.yaml）", _cmd_ports),
     "venv": ("虚拟环境体检 / 修复 / 重建（check|repair|rebuild）", _cmd_venv),
     "materials": ("知识库物料主数据：docs → id/digest/status（build|list）", _cmd_materials),
     "ledger": ("月账草稿：从各机 WorkBuddy 日报聚合（draft；只出草稿）", _cmd_ledger),
