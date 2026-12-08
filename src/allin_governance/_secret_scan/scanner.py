@@ -40,6 +40,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import subprocess
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -59,6 +60,19 @@ ANNOTATIONS = ("gov-credentials: allow", "repo-hygiene: allow")
 #: 夹带真密钥的那行末尾加个注释就能绕过。故注解必须配合
 #: `scripts/secret-scan-allowlist.txt` 的登记才对整行生效。
 ANNOTATION_ALLOWLIST_REL = "scripts/secret-scan-allowlist.txt"
+
+#: git-ship「提交前两条命令」原文：pre-commit 模式随结果打印，供人工对照复核。
+#: 这是输出契约的一部分，改这里等于改使用方的对照脚本。
+PRECOMMIT_MANUAL_REVIEW = (
+    r'git diff --cached -G "password|secret|token|api[_-]?key|access[_-]?key|私钥|AKID" --name-only',
+    r'git diff --cached --name-only | grep -iE "\.env|config\.json|\.pem|\.key|id_rsa|credentials|\.tfvars|token"',
+)
+
+#: 与上面第二条 `grep -iE` 等价（忽略大小写）：命中即视为敏感文件名。
+SENSITIVE_FILENAME_RE = re.compile(
+    r"\.env|config\.json|\.pem|\.key|id_rsa|credentials|\.tfvars|token",
+    re.IGNORECASE,
+)
 
 
 def load_annotation_allowlist(root: Path) -> set[str]:
@@ -362,14 +376,150 @@ def scan_path(root: Path, rules: Sequence[Rule] | None = None,
     return result
 
 
+# ------------------------------------------------------------------ pre-commit
+
+def staged_files(root: Path) -> list[str]:
+    """只读列出 git 暂存（index）中的文件路径；绝不写索引。
+
+    唯一调用的 git 命令是 `git diff --cached --name-only --diff-filter=ACMRT`
+    （cwd=root）。非 git 仓、索引不可读、git 不在 PATH 都抛 RuntimeError，
+    由调用方折算成 EXIT_ENV(3)。
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "diff", "--cached", "--name-only", "--diff-filter=ACMRT"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError as exc:
+        raise RuntimeError(f"无法执行 git：{exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        reason = detail[0] if detail else f"git 退出码 {proc.returncode}"
+        raise RuntimeError(f"读取暂存区失败（{root}）：{reason}")
+    return [line.replace("\\", "/") for line in proc.stdout.splitlines() if line.strip()]
+
+
+def scan_precommit(root: Path, staged: Sequence[str], rules: Sequence[Rule] | None = None,
+                   excludes: Sequence[str] = (), *, filename_rule: bool = True) -> ScanResult:
+    """pre-commit 扫描：内容沿用 `_scan_text`，文件名补上 git-ship 的 grep -iE 语义。
+
+    注解白名单、占位符/熵闸等降噪口径与整目录扫描完全一致（同一套函数）。
+    `sensitive-filename` 每条路径只报一次；内容 finding 只在完全重复时去重，
+    不改变 `_scan_text` 对同一文件多处的报告口径。
+    """
+    active = list(rules) if rules is not None else list(BUILTIN_RULES)
+    annotation_files = load_annotation_allowlist(root)
+    excluded = [e.replace("\\", "/") for e in excludes if e]
+    root_resolved = root.resolve()
+    result = ScanResult()
+    seen: set[tuple[str, str, int, str]] = set()
+
+    def add(finding: Finding) -> None:
+        key = (finding.rule_id, finding.path, finding.line, finding.secret)
+        if key not in seen:
+            seen.add(key)
+            result.findings.append(finding)
+
+    for rel in staged:
+        if excluded and any(e in rel for e in excluded):
+            result.skipped += 1
+            continue
+        if filename_rule and SENSITIVE_FILENAME_RE.search(rel):
+            add(Finding("sensitive-filename", rel, 1, rel, confidence="high"))
+        path = (root / rel).resolve()
+        try:
+            path.relative_to(root_resolved)  # git 输出越界路径时直接跳过，不读盘
+        except ValueError:
+            result.skipped += 1
+            continue
+        if not path.is_file() or path.suffix.lower() in SKIP_SUFFIX:
+            result.skipped += 1
+            continue
+        try:
+            if path.stat().st_size > MAX_BYTES:
+                result.skipped += 1
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            result.skipped += 1
+            continue
+        result.files += 1
+        for finding in _scan_text(text, rel, active, annotation_files):
+            add(finding)
+    return result
+
+
+def _run_precommit(root: Path, rules: Sequence[Rule], excludes: Sequence[str],
+                   fmt: str, *, filename_rule: bool) -> int:
+    """pre-commit 模式的输出与退出码收口（0 干净 / 1 命中 / 3 环境错）。"""
+    try:
+        staged = staged_files(root)
+    except RuntimeError as exc:
+        print(f"ENV ERROR: {exc}", file=sys.stderr)
+        return EXIT_ENV
+
+    if not staged:
+        if fmt == "json":
+            payload = {
+                "ok": True,
+                "root": str(root),
+                "profile": "pre-commit",
+                "files": 0,
+                "skipped": 0,
+                "staged": 0,
+                "rules": len(rules),
+                "findings": [],
+                "manual_review": list(PRECOMMIT_MANUAL_REVIEW),
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            for cmd in PRECOMMIT_MANUAL_REVIEW:
+                print(f"人工复核命令: {cmd}")
+            print("暂存区为空：没有待提交文件，pre-commit 凭据扫描跳过。")
+        return EXIT_CLEAN
+
+    result = scan_precommit(root, staged, rules, excludes, filename_rule=filename_rule)
+    if fmt == "json":
+        payload = {
+            "ok": not result.findings,
+            "root": str(root),
+            "profile": "pre-commit",
+            "files": result.files,
+            "skipped": result.skipped,
+            "staged": len(staged),
+            "rules": len(rules),
+            "findings": [f.as_dict() for f in result.findings],
+            "manual_review": list(PRECOMMIT_MANUAL_REVIEW),
+        }
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    else:
+        for cmd in PRECOMMIT_MANUAL_REVIEW:
+            print(f"人工复核命令: {cmd}")
+        for f in result.findings:
+            evidence = f.path if f.rule_id == "sensitive-filename" else f.redacted()
+            print(f"{f.path}:{f.line}  [{f.confidence}] {f.rule_id}  {evidence}")
+        print(f"pre-commit 扫描 {len(staged)} 个暂存文件（读取 {result.files} / "
+              f"跳过 {result.skipped}）/ 规则 {len(rules)} / 发现 {len(result.findings)}")
+        print("提醒：密钥一旦推送到远端，必须立即轮换（视为已泄露）。")
+    return EXIT_FINDINGS if result.findings else EXIT_CLEAN
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     import argparse
 
     parser = argparse.ArgumentParser(
         prog="allin-governance secrets-scan",
-        description="离线凭据扫描：21 条高精度规则 + 按字符集分档的熵闸 + 仓库自有注解豁免",
+        description="离线凭据扫描：21 条高精度规则 + 按字符集分档的熵闸 + 仓库自有注解豁免"
+                    "（--profile pre-commit 只扫暂存区，不写索引）",
     )
-    parser.add_argument("path", nargs="?", default=".", help="扫描目录（默认当前目录）")
+    parser.add_argument("path", nargs="?", default=".", help="扫描目录 / git 仓（默认当前目录）")
+    parser.add_argument("--profile", choices=("full", "pre-commit"), default="full",
+                        help="扫描面：full=整目录（默认）；pre-commit=只读 git 暂存区（内容 + 敏感文件名）")
     parser.add_argument("--rules", default="", help="附加规则文件（gitleaks 格式 TOML）")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--only", default="", help="只跑这些规则（逗号分隔的 rule id）")
@@ -389,19 +539,26 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"ENV ERROR: 规则文件不存在: {extra_path}", file=sys.stderr)
             return EXIT_ENV
         rules += load_external_rules(extra_path)
+    only_ids: set[str] = set()
     if args.only:
-        wanted = {x.strip() for x in args.only.split(",") if x.strip()}
-        rules = [r for r in rules if r.rule_id in wanted]
-        if not rules:
+        only_ids = {x.strip() for x in args.only.split(",") if x.strip()}
+        rules = [r for r in rules if r.rule_id in only_ids]
+        # pre-commit 的 sensitive-filename 是模式自带的规则，不在 BUILTIN_RULES 里。
+        if not rules and not (args.profile == "pre-commit" and "sensitive-filename" in only_ids):
             print(f"USAGE: --only 没匹配到任何规则: {args.only}", file=sys.stderr)
             return EXIT_USAGE
 
     excludes = [x.strip() for x in args.exclude.split(",") if x.strip()]
+    if args.profile == "pre-commit":
+        return _run_precommit(root, rules, excludes, args.format,
+                              filename_rule=not only_ids or "sensitive-filename" in only_ids)
+
     result = scan_path(root, rules, excludes)
     if args.format == "json":
         payload = {
             "ok": not result.findings,
             "root": str(root),
+            "profile": "full",
             "files": result.files,
             "skipped": result.skipped,
             "rules": len(rules),

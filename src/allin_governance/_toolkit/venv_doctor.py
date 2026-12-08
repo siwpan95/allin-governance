@@ -5,7 +5,8 @@
 超集实现；本模块提供不依赖消费仓即可运行的最小闭环，并在消费仓有深度执行器时委派。
 
 三个动作：
-  check   —— 解释器可执行 / pyvenv.cfg 的 home 有效 / pip 可用（只读，退出码语义化）
+  check   —— 解释器可执行 / pyvenv.cfg 的 home 有效 / pip 可用（只读，退出码语义化）；
+             --security 追加 CA/uv 安全基线（精确 G3 + 版本修复线，全机 uv 只查一次）
   repair  —— 只修「可安全原地修」的：pip 缺失走 ensurepip；不动解释器基准
   rebuild —— 改名旧 venv → 按原基准解释器重建 → 装 requirements（破坏性，需显式调用）
 
@@ -68,12 +69,205 @@ def classify_home(home: str, interpreter: str) -> str | None:
     return "drift-abi" if hv.split(".")[0:2] != iv.split(".")[0:2] else "drift-name-only"
 
 
-def check(root: Path) -> dict:
-    """只读体检。返回 {venv, issues:[{code,detail}], interpreter, pip, home}。"""
+# --- CA/uv 安全基线下沉（GHSA-6q48-6c7w-9gw2 / GHSA-f8vq-jw3w-q789）----------
+# 唯一正确判据是精确字符串 G3：2026.10.19 起 certifi 有意恢复未受影响的 emSign 根，
+# 泛查 "emSign" 会对着已修好的 venv 误报。只读、离线、不依赖 import certifi 成功。
+G3 = "emSign ECC Root CA - G3"
+CERTIFI_FLOOR_RAW, PIP_FLOOR_RAW, UV_FLOOR_RAW = "2026.10.19", "26.2.2", "0.13.4"
+CERTIFI_FLOOR, PIP_FLOOR, UV_FLOOR = (2026, 10, 19), (26, 2, 2), (0, 13, 4)
+
+
+def parse_version(text: str) -> tuple[int, int, int] | None:
+    """从任意版本文本取第一段 x.y.z（缺段补 0）；取不到返回 None。纯函数。"""
+    import re
+    m = re.search(r"(\d+)(?:\.(\d+))?(?:\.(\d+))?", str(text or ""))
+    if not m:
+        return None
+    a, b, c = m.groups()
+    return (int(a), int(b or 0), int(c or 0))
+
+
+def scan_ca_surface(path: Path) -> dict:
+    """只读扫一个 cacert.pem：精确 G3 命中数 + 首次命中的字节偏移/行号。"""
+    p = Path(path)
+    out = {"path": str(p), "exists": p.is_file(), "g3_present": False, "g3_count": 0,
+           "emsign_count": 0, "byte_offset": -1, "line": -1, "error": ""}
+    if not out["exists"]:
+        return out
+    try:
+        data = p.read_bytes()                      # 二进制读，无文本编码歧义
+    except OSError as exc:
+        out["error"] = str(exc)
+        return out
+    needle = G3.encode("ascii")
+    pos = data.find(needle)
+    out["g3_count"] = data.count(needle)
+    out["emsign_count"] = data.count(b"emSign")    # 仅参考，绝不作为判据
+    if pos >= 0:
+        out["g3_present"] = True
+        out["byte_offset"] = pos
+        out["line"] = data.count(b"\n", 0, pos) + 1
+    return out
+
+
+def _site_packages(venv: Path) -> Path:
+    """Windows 用 Lib/site-packages；POSIX 用 lib/python*/site-packages。"""
+    win = venv / "Lib" / "site-packages"
+    if win.is_dir():
+        return win
+    matches = sorted((venv / "lib").glob("python*/site-packages"))
+    if matches:
+        return matches[0]
+    return win if os.name == "nt" else (venv / "lib" / "site-packages")
+
+
+def _dist_version(site_packages: Path, name: str) -> tuple[str, tuple[int, int, int] | None]:
+    """从 dist-info 的 METADATA 读版本；不 import 包、不启动解释器、不联网。"""
+    if not site_packages.is_dir():
+        return "", None
+    prefix = f"{name}-"
+    for entry in sorted(site_packages.iterdir()):
+        low = entry.name.lower()
+        if not entry.is_dir() or not (low.startswith(prefix) and low.endswith(".dist-info")):
+            continue
+        raw = ""
+        meta = entry / "METADATA"
+        if meta.is_file():
+            for line in meta.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.lower().startswith("version:"):
+                    raw = line.split(":", 1)[1].strip()
+                    break
+        if not raw:
+            raw = entry.name[len(prefix):-len(".dist-info")]
+        return raw, parse_version(raw)
+    return "", None
+
+
+def _baseline_surface(scan: dict, raw: str, parsed: tuple[int, int, int] | None,
+                      floor: tuple[int, int, int], floor_raw: str) -> dict:
+    out = dict(scan)
+    out.update({"version": raw, "floor": floor_raw,
+                "version_below_floor": parsed is not None and parsed < floor})
+    if scan["g3_present"]:
+        out["status"] = "ISSUE"
+        out["detail"] = (f"G3 x{scan['g3_count']} @ offset={scan['byte_offset']} "
+                         f"line={scan['line']}")
+    elif parsed is None:
+        out["status"] = "unparseable" if (scan["exists"] or raw) else "not-found"
+        out["detail"] = f"cannot parse version {raw!r}" if raw else "surface not present"
+    elif parsed < floor:
+        out["status"] = "ISSUE"
+        out["detail"] = f"{raw or '-'} < {floor_raw}"
+    else:
+        out["status"] = "ok"
+        out["detail"] = f"{raw or '-'} >= {floor_raw}; G3 absent"
+    if not scan["exists"]:
+        out["detail"] += "; PEM not found"
+    if scan["error"]:
+        out["detail"] += f" ({scan['error']})"
+    return out
+
+
+def standalone_uv_status() -> dict:
+    """PATH 上的全局 uv（非 venv 内）：全机一次，返回唯一状态。"""
+    exe = shutil.which("uv")
+    base = {"path": exe or "", "version": "", "floor": UV_FLOOR_RAW, "checked": 1}
+    if not exe:
+        return {**base, "status": "not-found", "detail": "PATH 上没有 uv（基线跳过）"}
+    rc, out = _run(Path(exe), ["--version"], 30)
+    parsed = None
+    for line in out.splitlines():
+        parsed = parse_version(line)
+        if parsed is not None:
+            break
+    if rc != 0 or parsed is None:
+        return {**base, "status": "unparseable",
+                "detail": (out.strip()[:200] or f"uv --version rc={rc}")}
+    raw = ".".join(str(x) for x in parsed)
+    if parsed < UV_FLOOR:
+        return {**base, "version": raw, "status": "ISSUE",
+                "detail": (f"uv {raw} < {UV_FLOOR_RAW}；全局工具需单独升级"
+                           "（uv self update / pip install --upgrade uv）")}
+    return {**base, "version": raw, "status": "ok",
+            "detail": f"uv {raw} >= {UV_FLOOR_RAW}（0.13.5 另拒绝含泄露中间密钥的链）"}
+
+
+def ca_baseline_status(venv: Path, *, uv_status: dict | None = None) -> dict:
+    """两个 venv 面（独立 certifi / pip vendored）+ uv 面的只读基线判定。
+
+    uv 由调用方（check）全机取一次后从 uv_status 传入；缺省时才自行取一次。
+    G3 走 ca-emsign-g3，版本低于修复线走 certifi-baseline / pip-baseline；
+    not-found / unparseable 只进 notes，不阻断。
+    """
+    venv = Path(venv)
+    sp = _site_packages(venv)
+    cert_scan = scan_ca_surface(sp / "certifi" / "cacert.pem")
+    pip_scan = scan_ca_surface(sp / "pip" / "_vendor" / "certifi" / "cacert.pem")
+    cert_raw, cert_parsed = _dist_version(sp, "certifi")
+    pip_raw, pip_parsed = _dist_version(sp, "pip")
+    cert = _baseline_surface(cert_scan, cert_raw, cert_parsed, CERTIFI_FLOOR, CERTIFI_FLOOR_RAW)
+    pip = _baseline_surface(pip_scan, pip_raw, pip_parsed, PIP_FLOOR, PIP_FLOOR_RAW)
+    uv = uv_status if uv_status is not None else standalone_uv_status()
+
+    issues: list[dict] = []
+    notes: list[dict] = []
+    if cert["g3_present"] or pip["g3_present"]:
+        where = ", ".join(s["path"] for s in (cert, pip) if s["g3_present"])
+        issues.append({"code": "ca-emsign-g3", "detail": f"G3 精确命中: {where}",
+                       "scope": "venv"})
+    for code, surface in (("certifi-baseline", cert), ("pip-baseline", pip)):
+        if surface["version_below_floor"]:
+            issues.append({"code": code, "detail": f"{surface['path']}: {surface['detail']}",
+                           "scope": "venv"})
+        elif surface["status"] in ("not-found", "unparseable"):
+            notes.append({"code": code, "detail": f"{surface['path']}: {surface['detail']}",
+                          "scope": "venv"})
+    return {"venv": str(venv), "site_packages": str(sp),
+            "surfaces": {"certifi": cert, "pip_certifi": pip, "uv": uv},
+            "uv_status": uv["status"], "issues": issues, "notes": notes}
+
+
+def security_exit_code(state: dict) -> int:
+    """0=干净；1=有 venv 级 issue；2=仅全局 uv ISSUE（not-found/unparseable 不阻断）。"""
+    if any(i.get("scope") != "global" for i in state.get("issues", [])):
+        return 1
+    return 2 if state.get("uv_status") == "ISSUE" else 0
+
+
+def _add_security(state: dict, venv: Path | None, uv: dict) -> None:
+    """把安全面追加到 check 的结果；全局 uv 只记一条 scope=global 的 issue。"""
+    if venv is None:
+        ca = {"venv": None, "surfaces": {"uv": uv}, "uv_status": uv["status"],
+              "issues": [], "notes": []}
+        state["notes"].append({"code": "no-venv", "detail": "无 venv：CA 面跳过，仅报告全局 uv"})
+    else:
+        ca = ca_baseline_status(venv, uv_status=uv)
+        state["issues"].extend(ca["issues"])
+        state["notes"].extend(ca["notes"])
+    if uv["status"] == "ISSUE":
+        state["issues"].append({"code": "uv-baseline", "detail": uv["detail"], "scope": "global"})
+    elif uv["status"] in ("not-found", "unparseable"):
+        state["notes"].append({"code": "uv-baseline", "detail": uv["detail"], "scope": "global"})
+    state["uv_status"] = uv["status"]
+    state["ca"] = ca
+    state["security"] = {
+        "enabled": True, "uv_status": uv["status"],
+        "venv_issues": sum(1 for i in state["issues"] if i.get("scope") != "global"),
+        "global_issues": sum(1 for i in state["issues"] if i.get("scope") == "global"),
+        "exit_code": security_exit_code(state),
+    }
+
+
+def check(root: Path, security: bool = False) -> dict:
+    """只读体检。security=True 时追加 CA/uv 安全面；默认返回结构与旧版一致。"""
+    uv = standalone_uv_status() if security else None   # 全机一次，绝不放进 venv 循环
     venv = find_venv(root)
     if venv is None:
-        return {"venv": None, "notes": [],
-                "issues": [{"code": "no-venv", "detail": f"{root} 下没有 .venv/venv/env"}]}
+        state = {"venv": None, "notes": [],
+                 "issues": [{"code": "no-venv", "detail": f"{root} 下没有 .venv/venv/env"}]}
+        if security:
+            _add_security(state, None, uv)
+        return state
     py = _python(venv)
     issues: list[dict] = []
 
@@ -115,8 +309,11 @@ def check(root: Path) -> dict:
     if rc != 0:
         issues.append({"code": "pip-broken", "detail": out.strip()[:200]})
 
-    return {"venv": str(venv), "interpreter": version, "pip": pip, "home": home,
-            "issues": issues, "notes": notes}
+    state = {"venv": str(venv), "interpreter": version, "pip": pip, "home": home,
+             "issues": issues, "notes": notes}
+    if security:
+        _add_security(state, venv, uv)
+    return state
 
 
 def repair(root: Path) -> dict:
@@ -283,6 +480,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("action", choices=["check", "repair", "rebuild", "upgrade-in-place", "shared"])
     ap.add_argument("--root", default=".", help="仓根（默认当前目录）")
     ap.add_argument("--json", action="store_true", help="机读输出")
+    ap.add_argument("--security", action="store_true",
+                    help="check：追加 CA/uv 安全基线（精确 G3 + 版本修复线，只读）")
     ap.add_argument("--dry-run", action="store_true", help="rebuild 只打印计划")
     ap.add_argument("--base", default=None, help="基准解释器（默认当前解释器；跨仓重建时必须显式给出）")
     ap.add_argument("--env", default=None, help="shared：共享 venv 路径")
@@ -300,7 +499,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if result["python"] != "unavailable" else 1
 
     if args.action == "check":
-        state = check(root)
+        state = check(root, security=args.security)
         if args.json:
             print(json.dumps(state, ensure_ascii=False, indent=2))
         else:
@@ -315,7 +514,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  ISSUE [{i['code']}] {i['detail']}")
                 for n in state.get("notes", []):
                     print(f"  NOTE  [{n['code']}] {n['detail']}")
-        return 0 if not state["issues"] else 1
+            if args.security:
+                print(f"  uv_status: {state['uv_status']}")
+                print(f"  security: exit={state['security']['exit_code']} "
+                      f"venv_issues={state['security']['venv_issues']} "
+                      f"global_issues={state['security']['global_issues']}")
+        return security_exit_code(state)
 
     if args.action == "upgrade-in-place":
         res = upgrade_in_place(root, base=args.base)

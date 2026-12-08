@@ -33,12 +33,18 @@
 
 用法
 ----
-    python tools/deps_doctor.py                  # 检查仓内 .venv
+    python tools/deps_doctor.py                  # 检查仓内 .venv（默认 action=check）
     python tools/deps_doctor.py --python /path/to/python.exe
     python tools/deps_doctor.py --json
     python tools/deps_doctor.py --fix-hint       # 只打印「该装什么」的 pip 命令
+    python tools/deps_doctor.py freshness --root /path/to/pnpm-workspace
+    python tools/deps_doctor.py freshness --json # pnpm workspace 只读体检
 
-退出码：0 无缺失 / 1 有缺失或未声明依赖 / 3 环境无法读取。
+位置参数 action 可省略，默认 check，因此既有 `deps --root ...` 调用不变。
+freshness 只扫描仓根、不写文件、不联网，输出 A/B/C/D 四节：锁文件漂移、
+包级链接缺失、构建产物缺失、产物新鲜度。
+退出码：0 无缺失 / 1 有缺失或未声明依赖（freshness：发现陈旧迹象）/ 3 环境无法读取
+（freshness：仓根无效，缺 pnpm-lock.yaml 即「不是 pnpm workspace」）。
 """
 from __future__ import annotations
 
@@ -49,6 +55,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 #: 扫描 import 时跳过的目录：第三方内联副本与产物不算「本仓代码」。
@@ -190,14 +197,299 @@ def scan_imports(root: Path, local: set[str]) -> dict[str, set[str]]:
     return found
 
 
+# ---------------------------------------------------------------------------
+# pnpm workspace 只读体检（action=freshness）
+# ---------------------------------------------------------------------------
+
+#: 体检跳过的目录：依赖树、版本库、构建产物都不是「本仓源码」。
+_FRESHNESS_SKIP_DIRS = frozenset({
+    ".git", ".venv", "venv", "node_modules", "__pycache__",
+    "dist", "build", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+})
+#: 源码后缀；``*.d.ts`` 是产物声明文件，混进来会让新鲜度恒红。
+_SOURCE_SUFFIXES = (".ts", ".tsx", ".js", ".jsx")
+
+
+def parse_importers(path: Path) -> dict[str, dict[str, str]]:
+    """读 pnpm lock 的 importers → ``{importer: {dep: spec}}``。
+
+    沿用技能脚本的缩进口径：2 空格是 importer、4 空格是依赖块、
+    6 空格是依赖条目；只认 dependencies / optionalDependencies /
+    devDependencies，遇到零缩进的顶层新段即停。
+    """
+    out: dict[str, dict[str, str]] = {}
+    if not path.exists():
+        return out
+    in_importers = False
+    cur: str | None = None
+    block: str | None = None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if re.match(r"^importers:\s*$", line):
+            in_importers = True
+            continue
+        if in_importers and re.match(r"^[A-Za-z#]", line):
+            break  # 离开 importers 段
+        if not in_importers:
+            continue
+        m = re.match(r"^  (\S.*?):\s*$", line)
+        if m:
+            cur = m.group(1).strip().strip("'\"")
+            out.setdefault(cur, {})
+            block = None
+            continue
+        m = re.match(r"^    (dependencies|optionalDependencies|devDependencies):\s*$", line)
+        if m:
+            block = m.group(1)
+            continue
+        if re.match(r"^    \S", line):
+            block = None
+            continue
+        if cur and block:
+            m = re.match(r"^      '?(\S[^':]*?)'?:\s*(.+?)\s*$", line)
+            if m:
+                out[cur][m.group(1)] = m.group(2)
+    return out
+
+
+def _rel(root: Path, path: Path) -> str:
+    """产物/源码路径统一用正斜杠相对仓根表示，便于 JSON 与测试断言。"""
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _workspace_packages(root: Path) -> list[Path]:
+    """仓内所有非根的 package.json（通用 pnpm workspace，不绑定 packages/*/*）。"""
+    out: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames
+                       if d not in _FRESHNESS_SKIP_DIRS and not d.startswith(".")]
+        if "package.json" not in filenames:
+            continue
+        pj = Path(dirpath) / "package.json"
+        if pj.parent != root:  # 仓根自身不是产物包，C 判据不适用
+            out.append(pj)
+    return sorted(out, key=lambda p: _rel(root, p))
+
+
+def _newest_file(root: Path, dirname: str, suffixes: tuple[str, ...]) -> dict | None:
+    """所有 workspace 包的 ``<pkg>/<dirname>/`` 下最新文件（只读 stat）。"""
+    newest: dict | None = None
+    for pj in _workspace_packages(root):
+        base = pj.parent / dirname
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in dirnames if d not in _FRESHNESS_SKIP_DIRS]
+            for fn in filenames:
+                if not fn.endswith(suffixes) or fn.endswith(".d.ts"):
+                    continue
+                path = Path(dirpath) / fn
+                try:
+                    mtime = path.stat().st_mtime
+                except OSError:
+                    continue
+                if newest is None or mtime > newest["mtime"]:
+                    newest = {"mtime": mtime, "path": _rel(root, path)}
+    return newest
+
+
+def audit_freshness(root: Path) -> dict:
+    """只读扫描 pnpm workspace，返回 A/B/C/D 四节 findings 与 counts。
+
+    口径沿用 ``dsh-stale-tree-audit.py``：A 比对 committed 与 installed 的
+    importers（只在 committed = 从未安装，只在 installed = 树里已无，同名
+    还比依赖差异）；B 检查声明依赖在包内 node_modules 的链接；C 检查
+    lib/index.js 与 src/client → lib/client.js；D 比较 src 与 lib 最新 mtime。
+    无 pnpm-lock.yaml 时 ``valid=False``（不是 pnpm workspace，不假装干净）。
+    """
+    root = Path(root).resolve()
+    lock = root / "pnpm-lock.yaml"
+    findings: dict[str, dict] = {}
+    counts: dict[str, int] = {"A": 0, "B": 0, "C": 0, "D": 0, "total": 0}
+    data: dict = {
+        "root": str(root), "valid": True, "error": None,
+        "findings": findings, "counts": counts,
+    }
+    if not root.is_dir() or not lock.is_file():
+        data["valid"] = False
+        data["error"] = f"{root} 不是 pnpm workspace：缺 pnpm-lock.yaml"
+        return data
+
+    # A. 锁文件漂移
+    committed = parse_importers(lock)
+    installed = parse_importers(root / "node_modules" / ".pnpm" / "lock.yaml")
+    never_installed = sorted(set(committed) - set(installed))
+    installed_only = sorted(set(installed) - set(committed))
+    dep_drift: list[dict] = []
+    for key in sorted(set(committed) & set(installed)):
+        c, i = set(committed[key]), set(installed[key])
+        if c != i:
+            dep_drift.append({
+                "importer": key,
+                "committed_only": sorted(c - i),
+                "installed_only": sorted(i - c),
+            })
+    findings["A"] = {
+        "title": "锁文件漂移",
+        "committed": len(committed), "installed": len(installed),
+        "never_installed": never_installed,
+        "installed_only": installed_only,
+        "dep_drift": dep_drift,
+    }
+    counts["A"] = len(never_installed) + len(installed_only) + len(dep_drift)
+
+    # B. 包级链接缺失（口径同技能脚本：dependencies + optionalDependencies）
+    packages = _workspace_packages(root)
+    unlinked: list[dict] = []
+    parse_errors: list[dict] = []
+    for pj in packages:
+        try:
+            manifest = json.loads(pj.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError) as exc:
+            parse_errors.append({"package": _rel(root, pj.parent), "error": str(exc)})
+            continue
+        declared: dict[str, str] = {}
+        for field in ("dependencies", "optionalDependencies"):
+            declared.update(manifest.get(field) or {})
+        missing = [f"{name}@{spec}" for name, spec in sorted(declared.items())
+                   if not (pj.parent / "node_modules" / name).exists()]
+        if missing:
+            unlinked.append({"package": _rel(root, pj.parent), "missing": missing})
+    findings["B"] = {
+        "title": "包级链接缺失",
+        "scanned": len(packages), "packages": unlinked, "parse_errors": parse_errors,
+    }
+    counts["B"] = len(unlinked)
+
+    # C. 构建产物缺失
+    no_index: list[str] = []
+    no_client: list[str] = []
+    for pj in packages:
+        pkg = pj.parent
+        rel = _rel(root, pkg)
+        if not (pkg / "lib" / "index.js").exists():
+            no_index.append(rel)
+        if (pkg / "src" / "client").is_dir() and not (pkg / "lib" / "client.js").exists():
+            no_client.append(rel)
+    findings["C"] = {
+        "title": "构建产物缺失",
+        "scanned": len(packages), "no_index": no_index, "no_client": no_client,
+    }
+    counts["C"] = len(no_index) + len(no_client)
+
+    # D. 产物新鲜度（只比时间，不写任何文件）
+    src = _newest_file(root, "src", _SOURCE_SUFFIXES)
+    lib = _newest_file(root, "lib", (".js",))
+    stale = bool(src and lib and src["mtime"] > lib["mtime"])
+    findings["D"] = {
+        "title": "产物新鲜度", "newest_src": src, "newest_lib": lib, "stale": stale,
+    }
+    counts["D"] = int(stale)
+    counts["total"] = counts["A"] + counts["B"] + counts["C"] + counts["D"]
+    return data
+
+
+def _fmt_time(mtime: float | None) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(mtime)) if mtime is not None else "-"
+
+
+def _print_freshness(data: dict) -> None:
+    """按 A/B/C/D 分节打印计数与条目，不只报总数。"""
+    counts = data["counts"]
+    findings = data["findings"]
+    a = findings["A"]
+    print("=" * 72)
+    print(f"pnpm workspace 体检：{data['root']}")
+    print("=" * 72)
+    print(f"A. 锁文件漂移：{counts['A']} 项"
+          f"（committed={a['committed']} / installed={a['installed']}）")
+    for label, key, sign in (
+        ("只在 committed（从未安装）", "never_installed", "+"),
+        ("只在 installed（树里已无）", "installed_only", "-"),
+    ):
+        print(f"   {label}：{len(a[key])}")
+        for name in a[key]:
+            print(f"       {sign} {name}")
+    print(f"   同名 importer 依赖漂移：{len(a['dep_drift'])}")
+    for item in a["dep_drift"]:
+        left = ",".join(item["committed_only"]) or "-"
+        right = ",".join(item["installed_only"]) or "-"
+        print(f"       ~ {item['importer']}: committed_only={left} / installed_only={right}")
+    if not counts["A"]:
+        print("   [ok] importers 一致")
+    print()
+
+    b = findings["B"]
+    print(f"B. 包级链接缺失：{counts['B']} 个包（扫描 {b['scanned']} 个 package.json）")
+    for item in b["packages"]:
+        print(f"   [!] {item['package']}（{len(item['missing'])} 条）")
+        for dep in item["missing"]:
+            print(f"       - {dep}")
+    for item in b["parse_errors"]:
+        print(f"   [parse-error] {item['package']}: {item['error']}")
+    if not counts["B"] and not b["parse_errors"]:
+        print("   [ok] 声明的依赖已全部链接")
+    print()
+
+    c = findings["C"]
+    print(f"C. 构建产物缺失：{counts['C']} 项（扫描 {c['scanned']} 个包）")
+    print(f"   缺 lib/index.js：{len(c['no_index'])}")
+    for name in c["no_index"]:
+        print(f"       - {name}")
+    print(f"   有 src/client/ 但缺 lib/client.js：{len(c['no_client'])}")
+    for name in c["no_client"]:
+        print(f"       - {name}")
+    if not counts["C"]:
+        print("   [ok] 产物齐全")
+    print()
+
+    d = findings["D"]
+    src = d["newest_src"] or {}
+    lib = d["newest_lib"] or {}
+    print(f"D. 产物新鲜度：{counts['D']} 项")
+    print(f"   newest src : {_fmt_time(src.get('mtime'))}  ({src.get('path', '-')})")
+    print(f"   newest lib : {_fmt_time(lib.get('mtime'))}  ({lib.get('path', '-')})")
+    if d["stale"]:
+        print("   [!] 源码比全部构建产物更新 -> 需要 pnpm run build")
+    else:
+        print("   [ok] 产物不早于源码")
+    print()
+    print("=" * 72)
+    print(f"RESULT: {'STALE / INCOMPLETE' if counts['total'] else 'clean'}"
+          f"  (findings={counts['total']})")
+    print("=" * 72)
+
+
+def _freshness_main(root_arg: str | None, as_json: bool) -> int:
+    root = Path(root_arg) if root_arg else Path.cwd()
+    data = audit_freshness(root)
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+    elif not data["valid"]:
+        print(f"!! {data['error']}", file=sys.stderr)
+    else:
+        _print_freshness(data)
+    if not data["valid"]:
+        return 3
+    return 1 if data["counts"]["total"] else 0
+
+
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="依赖体检：声明/实装/import 三者对账")
-    ap.add_argument("--root", default=None, help="仓根（默认本文件上级）")
+    ap = argparse.ArgumentParser(description="依赖体检：声明/实装/import 三者对账；freshness=只读 pnpm workspace 体检")
+    ap.add_argument("action", nargs="?", choices=("check", "freshness"), default="check",
+                    help="check=Python 依赖对账（默认）；freshness=pnpm workspace 四节体检")
+    ap.add_argument("--root", default=None,
+                    help="仓根（check 默认本文件上级；freshness 默认当前目录）")
     ap.add_argument("--python", default=None, help="要检查的解释器（默认仓内 .venv，否则当前）")
     ap.add_argument("--req", default=None, help="requirements 文件（默认 requirements-dev.txt）")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--fix-hint", action="store_true", help="只打印安装命令")
     args = ap.parse_args(argv)
+
+    if args.action == "freshness":
+        return _freshness_main(args.root, args.json)
 
     root = Path(args.root) if args.root else Path(__file__).resolve().parent.parent
     req_path = Path(args.req) if args.req else root / "requirements-dev.txt"

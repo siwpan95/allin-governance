@@ -220,6 +220,24 @@ def _venv_python(base: Path) -> Path:
     return candidate
 
 
+def _is_within(path: Path, base: Path) -> bool:
+    """大小写不敏感的路径包含判断（Windows 盘符/目录大小写不能造成假绿）。"""
+    p = tuple(part.casefold() for part in path.resolve().parts)
+    b = tuple(part.casefold() for part in base.resolve().parts)
+    return len(p) >= len(b) and p[:len(b)] == b
+
+
+def installed_file_ok(file_path: str, root: Path) -> bool:
+    """与 `publish verify` 同判据：`__file__` 必须在安装目录，不能在仓内源码树。"""
+    if not file_path:
+        return False
+    p = Path(file_path).resolve()
+    markers = {"site-packages", "dist-packages"}
+    if not any(part.casefold() in markers for part in p.parts):
+        return False
+    return not _is_within(p, root)
+
+
 def install_and_smoke(result: Result, artifact: Path, label: str) -> None:
     """与仓无关的 venv 里装这一个文件，再跑真实子命令。
 
@@ -239,6 +257,21 @@ def install_and_smoke(result: Result, artifact: Path, label: str) -> None:
         if install.returncode != 0:
             tail = (install.stdout + install.stderr).strip().splitlines()[-6:]
             result.fail(f"{label} 可安装", " | ".join(tail)[:500])
+            return
+
+        # 导入来源断言：即使剥了 PYTHONPATH，也要看 __file__ 是否真在
+        # site-packages / dist-packages；cwd 放仓外，防 `python -c` 命中本地源码树。
+        import_cwd = Path(tmp) / "import_cwd"
+        import_cwd.mkdir()
+        where = run([str(python), "-c",
+                     "import allin_governance as a;print(a.__file__)"],
+                    env=clean_env, cwd=import_cwd)
+        loc = where.stdout.strip().splitlines()[-1] if where.stdout.strip() else ""
+        if where.returncode != 0 or not installed_file_ok(loc, ROOT):
+            tail = (where.stdout + where.stderr).strip().splitlines()[-4:]
+            result.fail(f"{label} 导入来源",
+                        f"__file__={loc or '（无）'} 不在 site-packages / dist-packages "
+                        "或落在仓内源码树 | " + " | ".join(tail)[:300])
             return
 
         cli = env_dir / ("Scripts/allin-governance.exe" if sys.platform == "win32"
@@ -269,7 +302,8 @@ def install_and_smoke(result: Result, artifact: Path, label: str) -> None:
                 result.fail(f"{label} 子命令 {name}",
                             f"exit={proc.returncode} | " + " | ".join(tail)[:400])
                 return
-        result.ok(f"{label} 可安装", f"{len(names)} 个子命令 + init --dry-run 全部 exit 0")
+        result.ok(f"{label} 可安装",
+                  f"{len(names)} 个子命令 + init --dry-run 全部 exit 0；导入自 {loc}")
 
 
 def check_ml_sync(result: Result, ml_root: Path) -> None:

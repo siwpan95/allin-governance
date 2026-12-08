@@ -91,6 +91,7 @@ git ls-remote github refs/heads/master
 
 | 子命令 | 判什么 | 不过会怎样 |
 | --- | --- | --- |
+| `publish check-name` | PEP 503 / Warehouse 两种归一化；对已知项目名查「too similar」 | 生产上传被 400 拒名（TestPyPI 干跑发现不了） |
 | `publish check` | 版本**三处一致**：`pyproject.toml` / `__init__.py` / `VERSION` | 发出错版本号（用户装到旧内容） |
 | `publish build` | 产出 **wheel + sdist 双产物** | **2.1.0 的坑**：只有 wheel 也照样能上传成功 |
 | `publish verify` | dist 里**每个产物各装一次**，版本必须对 | sdist 缺文件时，只有走 sdist 的客户端才炸 |
@@ -140,6 +141,45 @@ print(sorted(d['releases'])[-1], [f['filename'] for f in d['releases'][sorted(d[
 
 > **同版本不可覆盖**。发错了只能升版本号再发，或者 `twine delete`（有窗口期）。
 > 所以 `check` 放在第一步。
+
+### 2.4 429 与名称冲突判读（2026-12 补）
+
+**名称：两种归一化不是一个口径，别用一个替代另一个。**
+
+| 口径 | 算法 | 用途 |
+| --- | --- | --- |
+| PEP 503 常规归一化 | 小写 + 连续 `-_.` 折叠成单个 `-` | **索引查找**：`foo.bar` 与 `foo-bar` 是同一个项目 |
+| Warehouse `ultranormalize_name` | 先删 `.` `_` `-`，再 `l/L/i/I→1`，再 `o/O→0`，最后小写 | **PyPI「too similar」**：`foo-bar` 与 `f00_bar` 同名级别 |
+
+Warehouse 迁移 `d18d443f89f0` 定义了 `ultranormalize_name`；
+`ProjectService.check_project_name` 用它比对已有项目，命中抛 400
+`ProjectNameUnavailableSimilarError`。**TestPyPI 是独立索引**，在 TestPyPI
+干跑成功不代表生产可用；生产必须先查，本地可用
+`allin-governance publish check-name <name> --existing <已有名...> --json`
+做离线预检（`exit 1` = 相似名命中）。
+
+**429：两套独立计数器，不要混为一谈。**
+
+1. **分流量限流**：按请求/时间窗计数，通常是临时打满。
+2. **新建项目配额**：按账号可新建项目数计数，发布流程之外的另一本账。
+
+Warehouse PR #20163（2026-06）起，**项目创建**在 429 上会返回
+`RateLimit` / `RateLimit-Policy` 响应头。判读纪律：
+先读响应头判是哪类限流、何时可重试；**不要紧密重试**，间隔至少 30 分钟。
+配额数字属于服务端配置，不要写死成代码里的判据。
+
+复核必须**双端点一起看**：
+
+```bash
+curl -s https://pypi.org/pypi/<pkg>/<ver>/json   # 具体版本是否落地
+curl -s https://pypi.org/pypi/<pkg>/json         # 项目本身是否在索引里
+```
+
+只看版本端点，会把「项目已存在但该版本未发」误判成失败；只看项目端点，
+又看不到本次版本是否真的传上去。
+
+> **来源边界**：以上依据 PEP 503、Warehouse migration `d18d443f89f0`、
+> Warehouse PR #20163。GHSA 安全公告与本节判读无关，不要混进来当依据。
 
 ---
 

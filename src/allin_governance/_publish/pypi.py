@@ -10,19 +10,21 @@
 2. 建仓推送与发版原本散在「allin 的 gitee 工具 + 包内 github + 包仓 release.sh」三处。
    统一到 `allin-governance publish ...` 一个入口，纪律才有承载物。
 
-四个子命令对应四道**可独立执行的判据**：
+五个子命令对应判据（`check-name` 是发版前的名字预检，不依赖仓）：
 
 | 子命令 | 判什么 | 什么时候跑 |
 | --- | --- | --- |
 | `check` | 版本三处一致（pyproject / `__init__.py` / VERSION）+ 工作树无未提交的版本漂移 | 改完代码、还没构建 |
+| `check-name` | PEP 503 / Warehouse 两种归一化；对 `--existing` 查 PyPI「too similar」 | 起新项目名时（发版前） |
 | `build` | 产出 **wheel + sdist 双产物**（不带 `--wheel`/`--sdist`） | 发版前 |
-| `verify` | dist 里**每个产物各装一次**，装出来的版本必须等于发布版本 | 上传前（这一步抓 sdist 不自包含） |
+| `verify` | dist 里**每个产物各装一次**，版本对且 `__file__` 来自安装位置 | 上传前（抓 sdist 不自包含/源码假绿） |
 | `upload` | twine check + 上传双产物 | 放行后 |
 
 `release` = build → verify → upload 一条龙（仍需人在场放行）。
 
 用法（注意：`--repo` 必须在子命令**前**，2026-12-01 实测纠正文档旧示例）：
     allin-governance publish --repo . check
+    allin-governance publish check-name Foo.Bar --existing foo_bar --json
     allin-governance publish --repo . build
     allin-governance publish --repo . verify
     allin-governance publish --repo . upload --upload --repository pypi
@@ -38,6 +40,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -48,8 +51,56 @@ from pathlib import Path
 
 EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_ENV = 0, 1, 2, 3
 
+# PyPI 项目名校验口径（Warehouse 表单：首尾必须字母数字，214 字符上限）。
+_PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
+_PEP503_SEPARATORS = re.compile(r"[-_.]+")
+
 
 # --------------------------------------------------------------------- 基础
+def canonicalize_name(name: str) -> str:
+    """PEP 503 索引查找口径：小写 + 连续 `-_.` 折叠为单个 `-`。"""
+    return _PEP503_SEPARATORS.sub("-", name).lower()
+
+
+def ultranormalize_name(name: str) -> str:
+    """Warehouse「too similar」口径（迁移 d18d443f89f0），顺序不可换：
+
+    删 `.`/`_`/`-` → `l/L/i/I→1` → `o/O→0` → 小写。
+    `ProjectService.check_project_name` 用它比对现有项目；命中是 400
+    `ProjectNameUnavailableSimilarError`，与 PEP 503 的索引归一化不是一回事。
+    """
+    out = name.replace(".", "").replace("_", "").replace("-", "")
+    out = out.replace("l", "1").replace("L", "1").replace("i", "1").replace("I", "1")
+    out = out.replace("o", "0").replace("O", "0")
+    return out.lower()
+
+
+def _valid_project_name(name: str) -> bool:
+    return bool(name) and len(name) <= 214 and bool(_PROJECT_NAME_RE.fullmatch(name))
+
+
+def _is_within(path: Path, base: Path) -> bool:
+    """大小写不敏感的路径包含判断（Windows 盘符/目录大小写不能造成假绿）。"""
+    p = tuple(part.casefold() for part in path.resolve().parts)
+    b = tuple(part.casefold() for part in base.resolve().parts)
+    return len(p) >= len(b) and p[:len(b)] == b
+
+
+def installed_import_ok(file_path: str, root: Path) -> bool:
+    """`__file__` 必须来自 site-packages / dist-packages，且不得在仓内源码树。
+
+    独立 venv 里装产物，`cwd` 又在仓外时仍命中仓内 `src/`，基本只有
+    `PYTHONPATH` 或未清理的 `*.egg-info` 两条路 —— 两种情况都必须判假绿。
+    """
+    if not file_path:
+        return False
+    p = Path(file_path).resolve()
+    markers = {"site-packages", "dist-packages"}
+    if not any(part.casefold() in markers for part in p.parts):
+        return False
+    return not _is_within(p, root)
+
+
 def find_repo_root(start: Path | None = None) -> Path | None:
     """向上找含 `pyproject.toml` 的目录。"""
     p = (start or Path.cwd()).resolve()
@@ -211,6 +262,49 @@ def cmd_check(args) -> int:
     return EXIT_OK
 
 
+def cmd_check_name(args) -> int:
+    """本地算两种归一化并查 `--existing` 相似名；不联网、不碰 TestPyPI。"""
+    name = args.name
+    if not _valid_project_name(name):
+        print(f"[ERR] 非法项目名 {name!r}：只允许 ASCII 字母/数字/.-_，"
+              "首尾须字母或数字，最长 214 字符", file=sys.stderr)
+        return EXIT_FAIL
+    existing = list(getattr(args, "existing", None) or [])
+    for other in existing:
+        if not _valid_project_name(other):
+            print(f"[ERR] --existing 里有非法项目名 {other!r}", file=sys.stderr)
+            return EXIT_FAIL
+
+    canon = canonicalize_name(name)
+    ultra = ultranormalize_name(name)
+    hits = [other for other in existing if ultranormalize_name(other) == ultra]
+    hint = "必须另查生产索引（TestPyPI 是独立索引，干跑发现不了）"
+    payload = {
+        "name": name,
+        "canonical": canon,
+        "ultranormalized": ultra,
+        "existing": existing,
+        "collisions": hits,
+        "ok": not hits,
+        "hint": hint,
+    }
+
+    if args.json:
+        print(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    else:
+        print(f"[OK] {name}：PEP 503={canon}；Warehouse ultra={ultra}")
+        for other in existing:
+            mark = "COLLIDE" if other in hits else "clear"
+            print(f"     {mark} {other} → {canonicalize_name(other)} / "
+                  f"{ultranormalize_name(other)}")
+        print(f"     [WARN] {hint}")
+    if hits:
+        print(f"[ERR] 相似名命中：{', '.join(hits)} —— PyPI 会按 Warehouse ultra 口径"
+              "抛 400 ProjectNameUnavailableSimilarError；换名后再发。", file=sys.stderr)
+        return EXIT_FAIL
+    return EXIT_OK
+
+
 def cmd_build(args) -> int:
     root = find_repo_root(Path(args.repo))
     if root is None:
@@ -260,6 +354,10 @@ def cmd_verify(args) -> int:
         print("[ERR] 找不到顶层包目录（src/*/ 或 */ 下的 __init__.py）", file=sys.stderr)
         return EXIT_FAIL
     tmp = Path(tempfile.mkdtemp(prefix="publish_verify_"))
+    # 导入时的 cwd 必须在仓外，否则 `python -c` 会把仓根（或 src/）放进 sys.path，
+    # 命中本地源码树而假装产物可用 —— 2.1.0 那类假绿要靠这一条挡住。
+    import_cwd = tmp / "import_cwd"
+    import_cwd.mkdir()
     try:
         for art in (*wheels, *sdists):
             vdir = tmp / f"v{abs(hash(art.name)) % 10**6}"
@@ -272,15 +370,24 @@ def cmd_verify(args) -> int:
             if ins.returncode != 0:
                 print(f"[ERR] {art.name} 装不上：{(ins.stderr or '')[-600:]}", file=sys.stderr)
                 return EXIT_FAIL
-            got = subprocess.run([str(py), "-c",
-                                  f"import {pkg} as a;print(a.__version__)"],
-                                 capture_output=True, text=True, encoding="utf-8")
-            ver = (got.stdout or "").strip()
+            got = subprocess.run(
+                [str(py), "-c",
+                 f"import {pkg} as a;print(a.__version__);print(a.__file__)"],
+                cwd=str(import_cwd), capture_output=True, text=True,
+                encoding="utf-8", errors="replace")
+            lines = [line.strip() for line in (got.stdout or "").strip().splitlines()]
+            ver = lines[0] if lines else ""
+            loc = lines[1] if len(lines) > 1 else ""
             if ver != want:
                 print(f"[ERR] {art.name} 装出来是 {ver or '（导入失败）'}，应为 {want}",
                       file=sys.stderr)
                 return EXIT_FAIL
-            print(f"[OK] {art.name} 独立装成 {ver}")
+            if not installed_import_ok(loc, root):
+                print(f"[ERR] {art.name} 的 __file__={loc or '（无）'} 不在 "
+                      "site-packages / dist-packages，或落在仓内源码树 —— 判为假绿",
+                      file=sys.stderr)
+                return EXIT_FAIL
+            print(f"[OK] {art.name} 独立装成 {ver}；__file__={loc}")
             shutil.rmtree(vdir, ignore_errors=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -318,14 +425,29 @@ def cmd_upload(args) -> int:
 
 
 # --------------------------------------------------------------------- CLI
+def _check_name_parser_error(parser: argparse.ArgumentParser, message: str) -> None:
+    """`check-name` 的非法名字是语义错误（exit 1），不是用法错（exit 2）。"""
+    parser.print_usage(sys.stderr)
+    print(f"[ERR] 非法项目名或参数：{message}", file=sys.stderr)
+    raise SystemExit(EXIT_FAIL)
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="allin-governance publish",
-        description="PyPI 发版链路（check / build / verify / upload / release）",
+        description="PyPI 发版链路（check / check-name / build / verify / upload / release）",
         epilog="判据与踩过的坑见包根 PUBLISHING.md。")
     ap.add_argument("--repo", default=".", help="仓根（含 pyproject.toml），默认 cwd")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check", help="版本三处一致 + dist 状态").set_defaults(func=cmd_check)
+    cn = sub.add_parser("check-name",
+                        help="两种归一化 + 相似名预检（本地、不联网）")
+    cn.error = lambda message, _p=cn: _check_name_parser_error(_p, message)
+    cn.add_argument("name", help="待发布的项目名")
+    cn.add_argument("--existing", nargs="+", default=[], metavar="NAME",
+                    help="生产索引里已有的项目名（可多个）；不给则只输出本地形态")
+    cn.add_argument("--json", action="store_true", help="机器可读输出")
+    cn.set_defaults(func=cmd_check_name)
     sub.add_parser("build", help="构建 wheel + sdist 双产物").set_defaults(func=cmd_build)
     sub.add_parser("verify", help="双产物各装一次（抓 sdist 不自包含）").set_defaults(func=cmd_verify)
     up = sub.add_parser("upload", help="twine check + 上传（需 --upload 才真传）")
@@ -340,7 +462,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    try:
+        args = build_parser().parse_args(raw)
+    except SystemExit as exc:
+        # `check-name` 的解析器把非法名字收敛到 exit 1；其它子命令维持原语义。
+        if "check-name" in raw:
+            return int(exc.code or EXIT_FAIL)
+        raise
     if args.cmd == "release":
         for step in (cmd_check, cmd_build, cmd_verify):
             code = step(args)
