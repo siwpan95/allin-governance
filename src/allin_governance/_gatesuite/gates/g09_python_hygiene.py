@@ -54,7 +54,7 @@ PATTERN_DEFINITION = re.compile(r"re\.compile\(")
 #: stdlib calls instead of flagging every delegation (same rationale as govlib.read_text).
 SAFE_HELPERS = (
     "govlib.read_text(", "govlib.tracked_files(", "govlib.staged_blobs(",
-    "docs_contract.read_text(",
+    "docs_contract.read_text(", "doc_evidence.read_text(",
 )
 LITERAL = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"")
 

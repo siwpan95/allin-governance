@@ -571,6 +571,78 @@
       ],
       "selfcheck": true,
       "remediation": "实测后只改当前机器自己的分区文件（追加新时点块，历史时点块不判不改）；他机分区按铁律 6 留交接请求，不代改；计数口径按单位：项=全部条目，个仓/个目录=只数目录。"
+    },
+    {
+      "id": "g21-doc-audit",
+      "title": "conclusion documents carry verifiable evidence",
+      "script": "governance/gates/g21_doc_audit.py",
+      "scan": true,
+      "tier": "P1",
+      "rules": [
+        "ops-G5",
+        "debug-53"
+      ],
+      "platforms": [
+        "nt",
+        "posix"
+      ],
+      "requires": [
+        "python>=3.9"
+      ],
+      "baseline": "governance/baseline/g21-doc-audit.txt",
+      "scope": [
+        "docs/**/*.md"
+      ],
+      "selfcheck": true,
+      "remediation": "只判头部声明 doc-role: conclusion 的文档；E1 锚点指向不存在/行号越界就改锚点或补证据，不靠删章节灭红；E6 数量冲突以最新实测量为准；基线冻结存量须带 --reason。"
+    },
+    {
+      "id": "g22-review-evidence",
+      "title": "review findings cite evidence and confidence",
+      "script": "governance/gates/g22_review_evidence.py",
+      "scan": true,
+      "tier": "P1",
+      "rules": [
+        "ops-G5",
+        "debug-53"
+      ],
+      "platforms": [
+        "nt",
+        "posix"
+      ],
+      "requires": [
+        "python>=3.9"
+      ],
+      "baseline": "governance/baseline/g22-review-evidence.txt",
+      "scope": [
+        "docs/**/*.md"
+      ],
+      "selfcheck": true,
+      "remediation": "只判头部声明 doc-role: review 的文档；每条 finding 补「置信度 n/10」，给不出 file:line 或实测证据就降到 1–3 分并放进「附录·未验证」；锚点失效先核对再改。"
+    },
+    {
+      "id": "g23-skill-routing",
+      "title": "skill routing hygiene (triggers + single source index)",
+      "script": "governance/gates/g23_skill_routing.py",
+      "scan": true,
+      "tier": "P1",
+      "rules": [
+        "ops-G5",
+        "debug-53"
+      ],
+      "platforms": [
+        "nt",
+        "posix"
+      ],
+      "requires": [
+        "python>=3.9"
+      ],
+      "baseline": "governance/baseline/g23-skill-routing.txt",
+      "scope": [
+        ".workbuddy/skills/*/SKILL.md"
+      ],
+      "selfcheck": true,
+      "remediation": "给每个技能 description 补「触发词：」5–12 个；auto_load 技能豁免；INDEX.md 由 skill-doctor 重新生成，不手抄清单；SKILL.md 里的技能表格改成指向 INDEX.md。"
     }
   ]
 }
