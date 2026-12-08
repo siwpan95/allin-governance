@@ -40,6 +40,7 @@ from rules_docs import RULES_DOCS
 from rules_gate import RULES_GATE, has_gate_suite
 from rules_tests import RULES_TESTS
 from rules_misc import RULES_MISC
+from rules_techdebt import RULES_TECHDEBT
 from rules_vcs import RULES_VCS
 from scanctx import ProjectContext
 
@@ -219,7 +220,8 @@ def _is_project(directory: Path, exclude: frozenset[str], max_py_depth: int) -> 
 
 def check_project(path: str | os.PathLike, exclude: Iterable[str] | None = None,
                   *, skip_ids: Iterable[int] = (), with_gates: bool = False,
-                  only_gates: bool = False, with_tests: bool = False) -> dict:
+                  only_gates: bool = False, with_tests: bool = False,
+                  with_techdebt: bool = False) -> dict:
     """对一个项目跑全部规则，返回结构化结果。
 
     返回字典结构
@@ -253,6 +255,9 @@ def check_project(path: str | os.PathLike, exclude: Iterable[str] | None = None,
     # 与「有没有治理套件」无关。默认关闭是因为它要拉子进程跑 pytest。
     if with_tests:
         rules = tuple(rules) + RULES_TESTS
+    # 技术债查重（54）同样 opt-in：要读全部源码并逐窗口哈希，默认关闭。
+    if with_techdebt:
+        rules = tuple(rules) + RULES_TECHDEBT
     run = run_rules(ctx, rules, skip_ids=frozenset(skip_ids))
 
     # 跳过项从分母剔除，但必须压上限，否则「越残缺分越高」
@@ -310,12 +315,13 @@ def check_project(path: str | os.PathLike, exclude: Iterable[str] | None = None,
 
 def _safe_check(proj: str, exclude: Iterable[str] | None,
                 skip_ids: Iterable[int], with_gates: bool = False,
-                only_gates: bool = False, with_tests: bool = False) -> dict:
+                only_gates: bool = False, with_tests: bool = False,
+                with_techdebt: bool = False) -> dict:
     """单个项目出错不中断整体扫描，转为一条伪问题。"""
     try:
         return check_project(proj, exclude=exclude, skip_ids=skip_ids,
                              with_gates=with_gates, only_gates=only_gates,
-                             with_tests=with_tests)
+                             with_tests=with_tests, with_techdebt=with_techdebt)
     except Exception as exc:  # noqa: BLE001 - 兜底，避免一个项目毁掉整次扫描
         return {
             "name": os.path.basename(proj),
@@ -335,7 +341,8 @@ def scan(root: str | os.PathLike, *, exclude: Iterable[str] | None = None,
          depth: int = 2, skip_ids: Iterable[int] = (),
          workers: int = 1, progress=None, with_gates: bool = False,
          include_self: bool = False, only_gates: bool = False,
-         with_tests: bool = False, single_repo: bool = True) -> list[dict]:
+         with_tests: bool = False, with_techdebt: bool = False,
+         single_repo: bool = True) -> list[dict]:
     """发现项目并逐个体检。
 
     ``workers > 1`` 时按项目并发（IO 与子进程为主，GIL 影响很小）。
@@ -375,7 +382,8 @@ def scan(root: str | os.PathLike, *, exclude: Iterable[str] | None = None,
         from concurrent.futures import ThreadPoolExecutor
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(_safe_check, p, exclude, skip, with_gates, only_gates, with_tests)
+            futures = [pool.submit(_safe_check, p, exclude, skip, with_gates,
+                                   only_gates, with_tests, with_techdebt)
                        for p in projects]
             results: list[dict] = []
             for index, (project, future) in enumerate(zip(projects, futures), 1):
@@ -386,7 +394,8 @@ def scan(root: str | os.PathLike, *, exclude: Iterable[str] | None = None,
 
     results = []
     for index, project in enumerate(projects, 1):
-        results.append(_safe_check(project, exclude, skip, with_gates, only_gates, with_tests))
+        results.append(_safe_check(project, exclude, skip, with_gates, only_gates,
+                                   with_tests, with_techdebt))
         if progress:
             progress(index, total, project)
     return results
@@ -494,6 +503,18 @@ def dump_profile() -> dict:
                 "status": "opt-in (--gates)",
             }
             for rule in RULES_GATE
+        ],
+        # 技术债规则族同样 opt-in（--techdebt）；不并进 rules 的理由与门禁族相同。
+        "techdebt_rules": [
+            {
+                "id": rule.id,
+                "label": rule.label,
+                "criteria": rule.criteria,
+                "key": rule.key,
+                "severity": rule.severity.value,
+                "status": "opt-in (--techdebt)",
+            }
+            for rule in RULES_TECHDEBT
         ],
         "exclude_dirs": sorted(DEFAULT_EXCLUDE),
         "project_markers": list(PROJECT_MARKER_FILES),

@@ -189,6 +189,10 @@ def build_parser() -> argparse.ArgumentParser:
              "pytest --collect-only 验证「还能不能收集」（不执行测试体）。"
              "默认关闭 —— 要拉子进程，比仓体卫生规则慢得多。")
     parser.add_argument(
+        "--techdebt", action="store_true",
+        help="启用技术债规则 54：连续 5 行代码块 md5 查重（去空行/import/注释）。"
+             "默认关闭 —— 要读全部源码并逐窗口哈希；命中按 info 报告，不影响健康分上限。")
+    parser.add_argument(
         "--dump-profile", action="store_true",
         help="打印规则清单与能力矩阵（不扫描）")
     parser.add_argument(
@@ -353,6 +357,7 @@ def run(args: argparse.Namespace) -> int:
         workers=args.workers,
         with_gates=args.gates,
         with_tests=args.tests,
+        with_techdebt=args.techdebt,
         include_self=args.include_self,
         only_gates=args.only_gates,
         # monorepo profile 明确声明「根下是多项目」，此时才自动发现子项目；

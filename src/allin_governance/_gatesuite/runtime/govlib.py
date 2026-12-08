@@ -1007,7 +1007,8 @@ def baseline_check(
 
 
 def add_ratchet_argument(parser) -> None:
-    """装上双向棘轮的开关（试点期只有 g19 调用，2.4.x 再逐门禁接线）。
+    """装上双向棘轮的开关（g19 试点；2026-12-08 起新门禁 g21–g23 跟进，存量门禁仍走
+    ``add_baseline_argument``，避免一次性让 17 份历史基线变红）。
 
     刻意**不**并进 ``add_baseline_argument``：那会让其余 16 道门禁的 ``--help``
     声明几个它们并不遵守的开关 —— 一个只是嘴上有的开关，比没有更坏。

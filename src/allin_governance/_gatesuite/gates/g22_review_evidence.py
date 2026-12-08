@@ -46,7 +46,7 @@ from doc_evidence import (  # noqa: E402
     sections,
     without_fences,
 )
-from govlib import EXIT_BLOCKING, EXIT_ENV, EXIT_OK, Report  # noqa: E402
+from govlib import EXIT_BLOCKING, EXIT_ENV, EXIT_OK, EXIT_USAGE, Report  # noqa: E402
 
 GATE = "g22-review-evidence"
 TITLE = "review findings cite evidence and confidence"
@@ -183,10 +183,17 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--quiet", action="store_true", help="只打印汇总行")
     parser.add_argument("--selfcheck", action="store_true", help="注入缺陷证明门禁有效")
     govlib.add_baseline_argument(parser)
+    govlib.add_ratchet_argument(parser)
     args = parser.parse_args(argv)
 
     if args.selfcheck:
         return selfcheck()
+
+    human_only = govlib.ratchet_human_only(args)
+    if human_only:
+        print(f"USAGE ERROR: {' '.join(human_only)} 只给人用：CI（CI=1 或 --ci）下出现即用法错误。",
+              file=sys.stderr)
+        return EXIT_USAGE
 
     root = Path(args.root).resolve() if args.root else govlib.repo_root()
     if not root.is_dir():
@@ -195,22 +202,38 @@ def main(argv: list[str]) -> int:
 
     report = scan(root, explicit=args.target or None)
     baseline_path = govlib.baseline_path(root, GATE, args.baseline)
-    baseline = govlib.Baseline(baseline_path)
+    baseline = govlib.Baseline(baseline_path).load()
     if args.write_baseline:
-        baseline.write(report.findings, root=root, reason="g22: 评审文档存量冻结")
-        print(f"{TITLE}: baseline written with {len(report.findings)} finding(s) -> {baseline_path}")
-        return EXIT_OK
-    if not args.no_baseline:
-        baseline.load()
+        revision = govlib.baseline_write(baseline, report.findings, root,
+                                         allow_growth=args.allow_baseline_growth,
+                                         reason=args.reason)
+        print("\n".join(revision.lines))
+        return revision.code
 
-    new = report.findings if args.no_baseline else baseline.filter_new(report.findings)
-    blocking = report.findings if args.list_all else new
-    rendered = report.render()
+    missing = not baseline_path.is_file()
+    new = (list(report.findings) if (args.no_baseline or missing)
+           else baseline.filter_new(report.findings, strict=False))
+    ledger = None
+    if not args.no_baseline:
+        ledger = govlib.baseline_check(baseline, report.findings, root,
+                                       pass_on_stale=args.pass_on_stale,
+                                       scanned=report.scanned)
+        for line in ledger.lines:
+            report.note(line)
+
+    shown = Report(title=report.title,
+                   findings=report.findings if args.list_all else new,
+                   warnings=report.warnings, exempted=report.exempted,
+                   skipped=report.skipped, notes=report.notes, scanned=report.scanned)
+    rendered = shown.render()
     print(rendered.splitlines()[0] if args.quiet else rendered)
-    print("counts: scanned=%d judged=%d baseline=%d new=%d exempted=%d" % (
+    print("counts: scanned=%d judged=%d baseline=%d new=%d stale=%d" % (
         report.scanned, report.scanned - report.exempted.get("unmarked-doc", 0),
-        len(baseline.keys), len(new), sum(report.exempted.values())))
-    return report.exit_code(blocking)
+        len(baseline.keys), len(new), len(ledger.stale) if ledger else 0))
+    code = report.exit_code(new)
+    if ledger is not None and not ledger.ok:
+        code = EXIT_BLOCKING
+    return code
 
 
 if __name__ == "__main__":
