@@ -1,0 +1,41 @@
+#!/bin/sh
+# post-commit：提交后做一次「改了包源码却没发版」的轻提示。
+#
+# 为什么是 post-commit 而不是 pre-commit：
+#   发版检查要联网查 PyPI，而「用钩子做必须联网的强校验，离线提交会被卡死」
+#   是 git 钩子的已知坑。post-commit 拿得到提交内容、又不能 abort，
+#   正好是「提醒而不阻断」的位置。
+#
+# 为什么用 sh 再调 python：Git for Windows 执行 hook 用的是自带 bash，
+# 但 PATH 比交互式终端短。找不到 python 就安静退出（钩子只当减速带，不是门禁）。
+#
+# 本文件必须 LF 结尾（.gitattributes 已钉 `.githooks/* text eol=lf`）；
+# CRLF 会让 git 报 `/bin/sh^M: bad interpreter` 并静默不执行。
+
+set -u
+
+# 仓根（git 保证 cwd 在仓根，但 GUI 客户端不一定，取一次更稳）
+ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+[ -n "$ROOT" ] || exit 0
+
+# 检查器只有一份，放在 agent 仓（所有上 PyPI 的仓共用同一套判据，
+# 免得三份副本各漂各的）。本仓没有就回退到 agent 仓；都没有就静默跳过。
+HINT="$ROOT/ops/release_hint.py"
+if [ ! -f "$HINT" ]; then
+  SIBLING="${AGENT_REPOS_ROOT:-$(dirname "$ROOT")}/agent/ops/release_hint.py"
+  [ -f "$SIBLING" ] && HINT="$SIBLING"
+fi
+[ -f "$HINT" ] || exit 0
+
+# 依次尝试几种解释器名；都没有就跳过，不报错。
+for PY in python python3 py; do
+  if command -v "$PY" >/dev/null 2>&1; then
+    # 注意：这里**不要**再重定向。release_hint.py 自己写 stderr；
+    # 写成 `>&2 2>/dev/null` 会把 stderr 再指到 null，等于把提示全吃掉
+    # （这行最初就是那么写的，实测「钩子被调用但一句话都没有」才发现）。
+    "$PY" "$HINT" --repo "$ROOT" --quiet || true
+    exit 0
+  fi
+done
+
+exit 0

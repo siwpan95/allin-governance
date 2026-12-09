@@ -3,3 +3,7 @@
 # 同一份文件"两个说法"（eol 债）。此文件把它钉成一份：text=auto 判文本，
 # eol=lf 强制检出 LF；存量 blob 已是 LF，本文件不改变任何已有 blob。
 * text=auto eol=lf
+
+# git 钩子必须 LF 结尾：CRLF 会让 git 报 /bin/sh^M: bad interpreter 并静默不执行。
+.githooks/* text eol=lf
+ops/setup_hooks.sh text eol=lf
