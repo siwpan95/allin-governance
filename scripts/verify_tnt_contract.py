@@ -19,7 +19,7 @@ from typing import Any
 PINNED_INTERPRETER = {
     "id": "tntlang.contract",
     "version": "1.0.0",
-    "digest": "sha256:ae853817555ade1aa2386b7434c70ab7de18c2ca5dac6851e43dccce920765e3",
+    "digest": "sha256:13166584b3d0dd5667200ec94a2780e0f542337a8b40195debf9528ba130ef89",
 }
 
 
@@ -192,7 +192,9 @@ def _guard(tables: dict, text: str) -> dict:
     matched_hits = []
     lower = text.lower()
     for cat in tables.get("highrisk_categories", []):
-        words = cat.get("keywords") or cat.get("phrases", [])
+        keywords = list(cat.get("keywords") or [])
+        phrases = [w for w in (cat.get("phrases") or []) if w not in keywords]
+        words = keywords + phrases
         hit = next((w for w in words if str(w).lower() in lower), None)
         if hit:
             matched_hits.append({"id": cat.get("id"), "phrase": hit,

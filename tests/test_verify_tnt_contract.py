@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "scripts" / "verify_tnt_contract.py"
-PINNED = "sha256:ae853817555ade1aa2386b7434c70ab7de18c2ca5dac6851e43dccce920765e3"
+PINNED = "sha256:13166584b3d0dd5667200ec94a2780e0f542337a8b40195debf9528ba130ef89"
 
 
 def canonical(value):

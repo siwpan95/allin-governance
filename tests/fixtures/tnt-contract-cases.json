@@ -300,8 +300,14 @@
   },
   {
     "expect": {
-      "hit": false,
-      "hits": [],
+      "hit": true,
+      "hits": [
+        {
+          "id": "push",
+          "phrase": "推一下",
+          "signal": "本地提交要出本机，或要改远端引用"
+        }
+      ],
       "never_auto_confirm": [
         "都确认了",
         "你懂的",
