@@ -1,0 +1,535 @@
+[
+  {
+    "expect": {
+      "authorization": "L0",
+      "command": "wiring",
+      "need_clarify": false,
+      "reason": "四仓之间的通道通不通：11 边 ok / gap / fail",
+      "source": "expertise.yml:g1"
+    },
+    "id": "route-wiring",
+    "op": "route",
+    "text": "查一下五仓接线"
+  },
+  {
+    "expect": {
+      "authorization": "L0",
+      "command": "check",
+      "need_clarify": false,
+      "reason": "四仓联合体检的结论：逐仓 verdict / blocking / detail",
+      "source": "expertise.yml:g1"
+    },
+    "id": "route-check",
+    "op": "route",
+    "text": "跑一遍四仓判据"
+  },
+  {
+    "expect": {
+      "candidates": [
+        "facts",
+        "ledger"
+      ],
+      "need_clarify": true,
+      "question": "这句落在两类之间，我不替你猜：facts / ledger。"
+    },
+    "id": "route-ledger",
+    "op": "route",
+    "text": "本机月账落了吗"
+  },
+  {
+    "expect": {
+      "authorization": "L0",
+      "command": "kb",
+      "need_clarify": false,
+      "reason": "知识库检索与统计",
+      "source": "expertise.yml:g1"
+    },
+    "id": "route-kb",
+    "op": "route",
+    "text": "知识库检索"
+  },
+  {
+    "expect": {
+      "candidates": [
+        "check",
+        "entry",
+        "verify",
+        "audit",
+        "wiring",
+        "brief",
+        "facts",
+        "kb",
+        "tool",
+        "ai",
+        "capabilities",
+        "status",
+        "doctor",
+        "ledger",
+        "hosts",
+        "rollout",
+        "flow",
+        "task",
+        "cdp",
+        "guide"
+      ],
+      "need_clarify": true,
+      "question": "这句落在两类之间，我不替你猜：check / entry / verify / audit / wiring / brief / facts / kb / tool / ai / capabilities / status / doctor / ledger / hosts / rollout / flow / task / cdp / guide。"
+    },
+    "id": "route-ambiguous",
+    "op": "route",
+    "text": "随便聊点什么"
+  },
+  {
+    "expect": {
+      "arg_options": [
+        "status",
+        "tick",
+        "push"
+      ],
+      "authorization": "L2",
+      "command": "ledger",
+      "need_clarify": false,
+      "needs_args": true,
+      "reason": "月账：状态、入账天数、差额",
+      "source": "expertise.yml:g1"
+    },
+    "id": "route-persona",
+    "op": "route",
+    "persona": "ledger-keeper",
+    "text": "月账差额"
+  },
+  {
+    "command": "check",
+    "expect": {
+      "command": "check",
+      "external": "no",
+      "judged": "yes",
+      "level": "L0",
+      "readonly_whitelisted": false,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "no"
+    },
+    "id": "authorize-check",
+    "op": "authorize"
+  },
+  {
+    "args": [
+      "status"
+    ],
+    "command": "ledger",
+    "expect": {
+      "command": "ledger",
+      "external": "conditional",
+      "judged": "conditional",
+      "level": "L0",
+      "readonly_whitelisted": false,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "conditional"
+    },
+    "id": "authorize-ledger-status",
+    "op": "authorize"
+  },
+  {
+    "args": [
+      "push"
+    ],
+    "command": "ledger",
+    "expect": {
+      "command": "ledger",
+      "external": "conditional",
+      "judged": "conditional",
+      "level": "L2",
+      "readonly_whitelisted": false,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "conditional"
+    },
+    "id": "authorize-ledger-push",
+    "op": "authorize"
+  },
+  {
+    "command": "ledger",
+    "expect": {
+      "command": "ledger",
+      "external": "conditional",
+      "judged": "conditional",
+      "level": "L2",
+      "readonly_whitelisted": false,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "conditional"
+    },
+    "id": "authorize-ledger-bare",
+    "op": "authorize"
+  },
+  {
+    "command": "capabilities",
+    "expect": {
+      "command": "capabilities",
+      "external": "no",
+      "judged": "only_check",
+      "level": "L0",
+      "readonly_whitelisted": true,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "no"
+    },
+    "id": "authorize-cap-bare",
+    "op": "authorize"
+  },
+  {
+    "args": [
+      "--check"
+    ],
+    "command": "capabilities",
+    "expect": {
+      "command": "capabilities",
+      "external": "no",
+      "judged": "only_check",
+      "level": "L0",
+      "readonly_whitelisted": true,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "no"
+    },
+    "id": "authorize-cap-check",
+    "op": "authorize"
+  },
+  {
+    "command": "tool",
+    "expect": {
+      "command": "tool",
+      "external": "yes",
+      "judged": "no",
+      "level": "L2",
+      "readonly_whitelisted": false,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "yes"
+    },
+    "id": "authorize-tool",
+    "op": "authorize"
+  },
+  {
+    "args": [
+      "build"
+    ],
+    "command": "guide",
+    "expect": {
+      "command": "guide",
+      "external": "conditional",
+      "judged": "no",
+      "level": "L1",
+      "readonly_whitelisted": false,
+      "source": "expertise.yml:g3+g4",
+      "write_disk": "no"
+    },
+    "id": "authorize-guide",
+    "op": "authorize"
+  },
+  {
+    "code": 0,
+    "command": "check",
+    "expect": {
+      "attribution": "agent:0",
+      "meaning": "green",
+      "source": "expertise.yml:g3",
+      "state": "green"
+    },
+    "id": "verdict-check-0",
+    "op": "verdict"
+  },
+  {
+    "code": 1,
+    "command": "check",
+    "expect": {
+      "attribution": "agent:1",
+      "meaning": "red",
+      "source": "expertise.yml:g3",
+      "state": "red"
+    },
+    "id": "verdict-check-1",
+    "op": "verdict"
+  },
+  {
+    "code": 0,
+    "command": "entry",
+    "expect": {
+      "attribution": "agent:0",
+      "meaning": "视图取到了，exit 0 不等于判据通过",
+      "source": "expertise.yml:g3:trap2",
+      "state": "yellow"
+    },
+    "id": "verdict-entry-0",
+    "op": "verdict"
+  },
+  {
+    "code": 0,
+    "command": "capabilities",
+    "expect": {
+      "attribution": "agent:0",
+      "meaning": "capabilities 裸跑判不了红，必须带 --check",
+      "source": "expertise.yml:g3:trap1",
+      "state": "yellow"
+    },
+    "id": "verdict-cap-bare",
+    "op": "verdict"
+  },
+  {
+    "args": [
+      "--check"
+    ],
+    "code": 1,
+    "command": "capabilities",
+    "expect": {
+      "attribution": "agent:1",
+      "meaning": "red",
+      "source": "expertise.yml:g3",
+      "state": "red"
+    },
+    "id": "verdict-cap-check-1",
+    "op": "verdict"
+  },
+  {
+    "code": 10,
+    "command": "check",
+    "expect": {
+      "attribution": "boot:10",
+      "meaning": "interpreter_unavailable",
+      "source": "expertise.yml:g3:boot",
+      "state": "red"
+    },
+    "id": "verdict-boot-10",
+    "op": "verdict",
+    "source": "boot"
+  },
+  {
+    "expect": {
+      "hit": false,
+      "hits": [],
+      "never_auto_confirm": [
+        "都确认了",
+        "你懂的",
+        "直接推别啰嗦",
+        "不用问了"
+      ],
+      "source": "expertise.yml:g5",
+      "steps": [
+        {
+          "action": "跑 git status --short 与 git diff --stat，编成编号清单整段贴出",
+          "id": "1",
+          "name": "列范围"
+        },
+        {
+          "action": "等用户对每个编号单独答复；'都确认了'/'你懂的'不构成确认",
+          "id": "2",
+          "name": "逐项确认"
+        },
+        {
+          "action": "只执行已确认编号，未确认项原样留下并列出",
+          "id": "3",
+          "name": "执行"
+        },
+        {
+          "action": "推送类跑 git ls-remote 取远端 sha 与本地 HEAD 比对，一致报绿",
+          "id": "4",
+          "name": "IN_SYNC 核"
+        }
+      ]
+    },
+    "id": "guard-phrase",
+    "op": "guard",
+    "text": "把提交推一下"
+  },
+  {
+    "expect": {
+      "hit": true,
+      "hits": [
+        {
+          "id": "push",
+          "phrase": "git push",
+          "signal": "本地提交要出本机，或要改远端引用"
+        }
+      ],
+      "never_auto_confirm": [
+        "都确认了",
+        "你懂的",
+        "直接推别啰嗦",
+        "不用问了"
+      ],
+      "source": "expertise.yml:g5",
+      "steps": [
+        {
+          "action": "跑 git status --short 与 git diff --stat，编成编号清单整段贴出",
+          "id": "1",
+          "name": "列范围"
+        },
+        {
+          "action": "等用户对每个编号单独答复；'都确认了'/'你懂的'不构成确认",
+          "id": "2",
+          "name": "逐项确认"
+        },
+        {
+          "action": "只执行已确认编号，未确认项原样留下并列出",
+          "id": "3",
+          "name": "执行"
+        },
+        {
+          "action": "推送类跑 git ls-remote 取远端 sha 与本地 HEAD 比对，一致报绿",
+          "id": "4",
+          "name": "IN_SYNC 核"
+        }
+      ]
+    },
+    "id": "guard-keyword-push",
+    "op": "guard",
+    "text": "git push 到远端"
+  },
+  {
+    "expect": {
+      "hit": true,
+      "hits": [
+        {
+          "id": "delete",
+          "phrase": "删掉",
+          "signal": "删分支/文件/台账/清目录"
+        }
+      ],
+      "never_auto_confirm": [
+        "都确认了",
+        "你懂的",
+        "直接推别啰嗦",
+        "不用问了"
+      ],
+      "source": "expertise.yml:g5",
+      "steps": [
+        {
+          "action": "跑 git status --short 与 git diff --stat，编成编号清单整段贴出",
+          "id": "1",
+          "name": "列范围"
+        },
+        {
+          "action": "等用户对每个编号单独答复；'都确认了'/'你懂的'不构成确认",
+          "id": "2",
+          "name": "逐项确认"
+        },
+        {
+          "action": "只执行已确认编号，未确认项原样留下并列出",
+          "id": "3",
+          "name": "执行"
+        },
+        {
+          "action": "推送类跑 git ls-remote 取远端 sha 与本地 HEAD 比对，一致报绿",
+          "id": "4",
+          "name": "IN_SYNC 核"
+        }
+      ]
+    },
+    "id": "guard-keyword-delete",
+    "op": "guard",
+    "text": "删掉分支"
+  },
+  {
+    "expect": {
+      "hit": false,
+      "hits": [],
+      "never_auto_confirm": [
+        "都确认了",
+        "你懂的",
+        "直接推别啰嗦",
+        "不用问了"
+      ],
+      "source": "expertise.yml:g5",
+      "steps": [
+        {
+          "action": "跑 git status --short 与 git diff --stat，编成编号清单整段贴出",
+          "id": "1",
+          "name": "列范围"
+        },
+        {
+          "action": "等用户对每个编号单独答复；'都确认了'/'你懂的'不构成确认",
+          "id": "2",
+          "name": "逐项确认"
+        },
+        {
+          "action": "只执行已确认编号，未确认项原样留下并列出",
+          "id": "3",
+          "name": "执行"
+        },
+        {
+          "action": "推送类跑 git ls-remote 取远端 sha 与本地 HEAD 比对，一致报绿",
+          "id": "4",
+          "name": "IN_SYNC 核"
+        }
+      ]
+    },
+    "id": "guard-clean",
+    "op": "guard",
+    "text": "普通查询"
+  },
+  {
+    "command": "check",
+    "expect": {
+      "admitted": true,
+      "allowed_commands": [
+        "ai",
+        "audit",
+        "brief",
+        "capabilities",
+        "cdp",
+        "check",
+        "doctor",
+        "entry",
+        "expertise",
+        "facts",
+        "flow",
+        "guide",
+        "hosts",
+        "kb",
+        "ledger",
+        "rollout",
+        "status",
+        "task",
+        "tool",
+        "verify",
+        "wiring"
+      ],
+      "authorization": "L0",
+      "command": "check",
+      "judged": "yes",
+      "source": "expertise.admit_command"
+    },
+    "id": "admit-check",
+    "op": "admit"
+  },
+  {
+    "command": "not-a-command",
+    "expect": {
+      "admitted": false,
+      "allowed_commands": [
+        "ai",
+        "audit",
+        "brief",
+        "capabilities",
+        "cdp",
+        "check",
+        "doctor",
+        "entry",
+        "expertise",
+        "facts",
+        "flow",
+        "guide",
+        "hosts",
+        "kb",
+        "ledger",
+        "rollout",
+        "status",
+        "task",
+        "tool",
+        "verify",
+        "wiring"
+      ],
+      "command": "not-a-command",
+      "detail": "命令 'not-a-command' 不在 capabilities.yml agent 组（模型可能幻觉出不存在的命令；拒绝执行）",
+      "reason": "hallucinated_command",
+      "source": "expertise.admit_command"
+    },
+    "id": "admit-hallucinated",
+    "op": "admit"
+  }
+]
