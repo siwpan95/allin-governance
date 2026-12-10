@@ -235,6 +235,41 @@ def check_d5(files: list[str], reg: dict[str, str], rep: Report) -> None:
             rep.exempt("D5-match")
 
 
+def _symlink_text(path: str) -> str | None:
+    """core.symlinks=false 的 Windows 上，git 把符号链接检出成「内容为路径」的小文件。
+
+    这不是别名缺失，而是同一语义的另一种落地形态——识别它，才不至于把
+    正确结构判红（判据不变：链接目标必须真实存在且等于真身）。
+    """
+    if os.path.islink(path) or not os.path.isfile(path):
+        return None
+    try:
+        if os.path.getsize(path) > 4096:
+            return None
+        text = open(path, "rb").read().decode("utf-8", "replace").strip()
+    except OSError:
+        return None
+    return text or None
+
+
+def _alias_points_to(alias_path: str, real_path: str) -> bool:
+    """别名是否指向真身：samefile 优先；否则按「链接文件内容」再判一次。"""
+    try:
+        if os.path.samefile(alias_path, real_path):
+            return True
+    except OSError:
+        pass
+    text = _symlink_text(alias_path)
+    if not text:
+        return False
+    candidate = os.path.normpath(os.path.join(os.path.dirname(alias_path), text))
+    try:
+        return os.path.samefile(candidate, real_path)
+    except OSError:
+        return os.path.normcase(os.path.abspath(candidate)) == os.path.normcase(
+            os.path.abspath(real_path))
+
+
 def check_d6(docs: str, rep: Report, enabled: bool) -> None:
     if not enabled:
         rep.skip("D6 ASCII 别名（--no-aliases）")
@@ -249,7 +284,7 @@ def check_d6(docs: str, rep: Report, enabled: bool) -> None:
             rep.block("D6", "别名缺失：docs/%s -> docs/%s（跑 make_doc_aliases.ps1 重建）" % (alias, real))
             continue
         try:
-            same = os.path.samefile(ap, rp)
+            same = _alias_points_to(ap, rp)
         except OSError:
             same = False
         if not same:
