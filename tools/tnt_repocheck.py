@@ -6,7 +6,7 @@
 import os, re, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, "D:/projects/repos/tnt-lang/src")
+sys.path.insert(0, str(Path(os.environ.get("TNT_LANG_HOME", ROOT.parent / "tnt-lang")) / "src"))
 LEDGER = ROOT / "evidence" / "tnt-flow.jsonl"
 sys.path.insert(0, str(ROOT / "build" / "lib"))
 from tntlang.ledger import emit

@@ -12,10 +12,11 @@ import json
 import sys
 from pathlib import Path
 
-GOV = Path("D:/projects/repos/allin-governance")
-AGENT_REG = Path("D:/projects/repos/agent/tnt-registry.yml")
+ROOT = Path(__file__).resolve().parent.parent
+GOV = Path(os.environ.get("ALLIN_GOV_ROOT", ROOT))
+AGENT_REG = Path(os.environ.get("AGENT_REGISTRY", ROI := (ROOT.parent / "agent" / "tnt-registry.yml")))
 LEDGER = GOV / "evidence" / "tnt-flow.jsonl"
-sys.path.insert(0, "D:/projects/repos/tnt-lang/src")
+sys.path.insert(0, str(Path(os.environ.get("TNT_LANG_HOME", ROOT.parent / "tnt-lang")) / "src"))
 from tntlang import tokenspec  # noqa: E402
 from tntlang.ledger import emit  # noqa: E402
 
