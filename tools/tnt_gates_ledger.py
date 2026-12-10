@@ -2,7 +2,7 @@
 """21+ 道门禁逐条入账：每 gate 一次 tnt-recheck（exit 0 -> ok，其余 fail）。"""
 import hashlib, os, re, subprocess, sys
 
-WIN_PATH = re.compile(r"[A-Za-z]:[/\]\S*")
+WIN_PATH = re.compile(r"[A-Za-z]:\S*")
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(os.environ.get("TNT_LANG_HOME", ROOT.parent / "tnt-lang")) / "src"))
