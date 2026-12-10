@@ -71,8 +71,8 @@ EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_ENV = 0, 1, 2, 3
 #: `check_blind_gates.py` 的 `SUMMARY_RE`）才能把「它声称在做什么」与数字一起读走。
 TITLE = "docs hub index contract (adoption-based)"
 
-HIST_DIR = "md"                     # 历史树，冻结，不参与 D1/D4
-ALIASES = {"spec": "规范", "facts": "事实源", "records": "记录", "历史": "md"}
+HIST_DIR = "历史"                    # 历史树（中文真身），冻结，不参与 D1/D4；ASCII 别名 md 指向它
+ALIASES = {"spec": "规范", "facts": "事实源", "records": "记录", "md": "历史"}
 HUB_FILES = {"README.md", "INDEX.md", "MEMORY.md"}
 
 SPEC_HDR_FIELDS = ["编号", "效力", "状态", "生效", "最后修订", "适用面", "承载体", "引用格式"]
