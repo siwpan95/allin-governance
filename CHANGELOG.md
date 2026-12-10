@@ -98,7 +98,7 @@ Workflow=publish.yml / Environment=pypi）注册完成后，以新版本 tag 触
 而 skip 不算 pass，报表上却看不出它为什么不判。
 
 **位置（载体声明）**。`g14` 用 `root.parent/"agent"` 猜 preset 位置，大脑迁移后猜不中，
-该判据从此全 skip。改为读 `tools/gate/carriers.yml`（`id/owner/path/scope/role`）：
+该判据从此全 skip。改为读 `allin:tools/gate/carriers.yml`（`id/owner/path/scope/role`）：
 不猜、不静默（找不到时报**声明的位置**）、同 id 两条显式拒。`scope: publish|repo` 显式声明
 路径相对谁——不「两个都试」，两处都在时会静默选错。
 
@@ -842,7 +842,7 @@ allin 侧一跑 `pytest tests/test_gitee_release_pure.py` 就炸了 —— 新�
 
 ### 新增
 
-- `gitee` 子命令：`_gitee/release.py`（从 allin 仓 `tools/gitee_release.py` 迁入）。
+- `gitee` 子命令：`_gitee/release.py`（从 allin 仓 `pluginplayer:tools/gitee_release.py` 迁入）。
   建仓/转公开/发发行版，与 `github` 配对成「Gitee 权威 → 本地 → GitHub 镜像」双核。
 - `publish` 子命令：`_publish/pypi.py`，四道可独立执行的判据 ——
   `check`（版本三处一致）/ `build`（**双产物**）/ `verify`（**各装一次**）/ `upload`，

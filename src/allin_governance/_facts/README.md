@@ -98,7 +98,7 @@ allin-governance facts verify_facts --selftest         # 造必错样本，证�
 - 只判 `PATH-EXISTS` / `COUNT`；**版本号、行为观测、语义判断不判**
 - **不查章节引用完整性** —— `§5` 悬空那类问题（路径引用 `g19` 管，章节引用无人管）本工具不管
 - **Windows 专属**：判据基于盘符绝对路径，`platforms: ["nt"]`；非 Windows 直接 `ENV ERROR` 退出 3
-- 已接入 `scripts/run_all_gates.sh`（作为 `g20-facts`，`tier P1`）
+- 已接入 `allin:scripts/run_all_gates.sh`（作为 `g20-facts`，`tier P1`）
 
 ## 自检记录（2026-10-30）
 
@@ -112,7 +112,7 @@ allin-governance facts verify_facts --selftest         # 造必错样本，证�
 ## 安装 / 快速开始
 
 **零第三方依赖**（纯标准库），无 pip 安装步骤，在本仓任意 Python 3.9+ 解释器下直接进入第二步即可 ——
-推荐用 `scripts/run_all_gates.sh` 钉死的那个解释器（便携 Python 无 PyYAML 会让 `g18` 假红，`g20` 同理依赖它能否解析分区文件）。
+推荐用 `allin:scripts/run_all_gates.sh` 钉死的那个解释器（便携 Python 无 PyYAML 会让 `g18` 假红，`g20` 同理依赖它能否解析分区文件）。
 
 最快的两步：
 
@@ -145,8 +145,8 @@ allin-governance facts verify_facts
   `source=json(readonly)` 与 `state_kind=declared`；JSON 档下 `query` **明确拒答**而非伪装查过库。
 - `measure.py` / `verify_facts.py` 的采集与判定口径**不变**（仍只判当前机器那份分区文件）；
   `cli.py` 不写事实，只读取与校验。
-- 门禁接线见 `scripts/run_all_gates.sh`：`cli.py validate`（g22）、`tools/gate/facts_parity.py`（g23）、
-  `tools/gate/relative_refs_gate.py`（g24），全部照 `g21` 的独立脚本模式接入，**g00–g20 的 20 道聚合口径不变**。
+- 门禁接线见 `allin:scripts/run_all_gates.sh`：`cli.py validate`（g22）、`allin:tools/gate/facts_parity.py`（g23）、
+  `allin:tools/gate/relative_refs_gate.py`（g24），全部照 `g21` 的独立脚本模式接入，**g00–g20 的 20 道聚合口径不变**。
 
 ## 许可
 

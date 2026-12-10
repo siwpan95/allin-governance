@@ -120,6 +120,7 @@ COMMAND = re.compile(
 NPM_RUN = re.compile(r"^\s*(?:\$|>)?\s*npm run ([A-Za-z0-9_:.\-]+)\b")
 PATH_REF = re.compile(
     r"(?<![A-Za-z0-9_./\-])"
+    r"(?:(?P<repo>[a-z0-9][a-z0-9_\-]*):)?"
     r"((?:docs|tools|scripts|platform|kernel|preset|architecture)"
     r"/[A-Za-z0-9_./\-]+?\.(?:jsonl|yaml|yml|mjs|json|md|py|sh|ts|js|ps1|txt))(?![A-Za-z0-9_.\-])")
 TOP_LEVEL = ("docs", "tools", "scripts", "platform", "kernel", "preset", "architecture")
@@ -237,7 +238,17 @@ def scan_doc(root: Path, rel: str, report: Report, judge_paths: bool) -> None:
                              f"`npm run {npm.group(1)}` -> no such script in the package.json chain")
         if judge_paths:
             for match in PATH_REF.finditer(line):
-                target = match.group(1)
+                target = match.group(2)
+                repo = match.group("repo")
+                if repo:
+                    # 跨仓引用：历史遗留（本仓从 allin 拆出后以依赖形式回归）
+                    base = Path(__import__("os").environ.get("ALLIN_REPOS_ROOT") or root.parent)
+                    if (base / repo / target).is_file():
+                        report.exempt("cross-repo ref")
+                    else:
+                        report.block("cross-repo-missing", rel, number,
+                                     f"{repo}:{target} not found under {base.name}/")
+                    continue
                 if target.startswith(RUNTIME_OUTPUT):
                     continue
                 if not resolves(root, rel, target):
