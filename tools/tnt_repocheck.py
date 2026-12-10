@@ -11,8 +11,11 @@ LEDGER = ROOT / "evidence" / "tnt-flow.jsonl"
 sys.path.insert(0, str(ROOT / "build" / "lib"))
 from tntlang.ledger import emit
 
+env = dict(os.environ)
+env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "build" / "lib"), env.get("PYTHONPATH", "")])
+env["PYTHONIOENCODING"] = "utf-8"
 out = subprocess.run([sys.executable, "-m", "allin_governance", "repocheck", "."],
-                     cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+                     cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", env=env)
 lines = (out.stdout or "").splitlines()
 import hashlib
 n = 0
