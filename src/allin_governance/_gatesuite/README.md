@@ -106,9 +106,9 @@ git diff src/allin_governance/_gatesuite/baseline/                              
 ## 六、与既有门禁的关系（不要重复造）
 
 本工作区 `tools/` 与 `platform/` 已有一批同源的机械保障，**新门禁只在它们没覆盖的地方造**：
-仓根 `tools/repo_hygiene.py`（`H1`–`H8`）、`tools/gate/` 下的 `scan_hardcoded.ps1` / `check_undefined_names.py` /
+仓根 `src/allin_governance/_gatesuite/gates/g05_hygiene.py`（`H1`–`H8`）、`tools/gate/` 下的 `scan_hardcoded.ps1` / `check_undefined_names.py` /
 `docs_index.py` / `check_ps1_bom.py` / `watchdog.py` / `check_gate_drift.py` / `make_doc_aliases.ps1`，
-以及 `platform/scripts/check.mjs`。逐条对应关系见 `RULES.md` §4.4 与 SPEC-105 §9。
+以及 `PYTHONPATH=src python -m allin_governance._gatesuite.gates.g00_meta --root .`。逐条对应关系见 `RULES.md` §4.4 与 SPEC-105 §9。
 
 ## 七、文件清单
 

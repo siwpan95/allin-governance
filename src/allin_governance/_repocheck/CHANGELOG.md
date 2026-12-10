@@ -9,7 +9,7 @@
 ### Added
 
 - **门禁规则族 `--gates`（规则 31–50）**：把 `tools/gate/governance` 的 20 道治理门禁
-  纳入同一次体检。此前这套关系是单向的 —— `tools/publish_area_gate.py` 调 repocheck
+  纳入同一次体检。此前这套关系是单向的 —— `scan（allin-governance scan，发布区扫盘）` 调 repocheck
   去体检发布区，而 allin 自己的 20 道门禁只管本仓，两条评估线互不知情，
   于是有「20 道全绿 / 发布区却是另一种结论」的结构性盲区。
 
