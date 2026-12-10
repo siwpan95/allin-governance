@@ -29,7 +29,7 @@ def _load_scanner():
 scanner = _load_scanner()
 
 # 形态符合 github-pat 规则的人造 token（非任何真实凭据）。
-FAKE_TOKEN = "ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+FAKE_TOKEN = "ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"  # gov-credentials: allow
 
 
 def _git(repo: Path, *args: str) -> None:
