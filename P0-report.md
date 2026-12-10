@@ -19,7 +19,7 @@
 ## 二、代码改造量：**极小**
 
 跨目录绝对导入（`from tools...`）**只有 1 处**：
-- `tools/github/github_release.py:68` — `from tools`
+- `src/allin_governance/_github/github_release.py:68` — `from tools`
 
 其余都是包内相对导入或独立模块 → 提仓后**不需要改代码**，只需重写 pyproject（映射清零）。
 

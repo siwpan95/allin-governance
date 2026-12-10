@@ -13,10 +13,10 @@ npm run check                        # 一条命令：治理门禁 + 文档契�
 # gov-cmd: allow 是给命令判据的行内标注：这条命令不是本仓的失效引用，是另一套布局的示例。
 npm run check:governance            # gov-cmd: allow 全部门禁，仓内判据
 npm run check:governance:selfcheck  # gov-cmd: allow 证明每个门禁仍能抓到注入的缺陷
-node tools/gate/governance/run.ts --list            # gov-cmd: allow 列出 id / 档位 / 覆盖的规则
-node tools/gate/governance/run.ts --only g01-paths # gov-cmd: allow 只跑某几条
-node tools/gate/governance/run.ts --no-profile     # gov-cmd: allow 只看仓内
-node tools/gate/governance/run.ts -- --quiet       # gov-cmd: allow 透传参数
+node src/allin_governance/_gatesuite/run.ts --list            # gov-cmd: allow 列出 id / 档位 / 覆盖的规则
+node src/allin_governance/_gatesuite/run.ts --only g01-paths # gov-cmd: allow 只跑某几条
+node src/allin_governance/_gatesuite/run.ts --no-profile     # gov-cmd: allow 只看仓内
+node src/allin_governance/_gatesuite/run.ts -- --quiet       # gov-cmd: allow 透传参数
 python -m allin_governance._gatesuite.gates.g01_paths --selfcheck       # 单条门禁自检（不经 Node）
 python -m allin_governance._gatesuite.gates.g01_paths --no-baseline --list-all  # 看全量存量，忽略基线
 python -m allin_governance._gatesuite.gates.g14_preset                  # 单跑：含 profile 探针（读 preset 安装点）
@@ -25,7 +25,7 @@ python -m allin_governance._gatesuite.gates.g14_preset                  # 单跑
 **仓内 vs 仓外的边界（重要）**：`check:governance` 是**仓内**判据 —— 它带 `--no-profile`，只转发给
 注册表里声明了 `profileProbe` 的门禁（当前只有 `g14-preset`），其他门禁不会收到这个开关。
 **要查「仓外部署面」**（preset 安装点的 `link:` bundle 是否悬空、挂载的 patch 是否完整）就**单跑** `g14-preset`，
-或显式 `node tools/gate/governance/run.ts --only g14-preset`（不带 `--no-profile`）。两种模式都有 A/B 实证：
+或显式 `node src/allin_governance/_gatesuite/run.ts --only g14-preset`（不带 `--no-profile`）。两种模式都有 A/B 实证：
 带标志时输出里 0 条 profile 解析行，不带时 1 条。
 
 **提交时自动跑**：`pre-commit` 钩子会执行 `npm run check:precommit`（13 条快速子集，约 8 秒）：

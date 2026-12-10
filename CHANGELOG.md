@@ -184,11 +184,11 @@ $ allin-governance init . --force --reset-exemptions
 ```text
 $ allin-governance init . --force --dry-run --diff
   新建 0；保留 48；覆盖 1
-    覆盖  tools/gate/governance/gates/g00_meta.py  (+0/-2)
+    覆盖  src/allin_governance/_gatesuite/gates/g00_meta.py  (+0/-2)
   差异（--diff）：
-    · tools/gate/governance/gates/g00_meta.py
-      --- a/tools/gate/governance/gates/g00_meta.py
-      +++ b/tools/gate/governance/gates/g00_meta.py
+    · src/allin_governance/_gatesuite/gates/g00_meta.py
+      --- a/src/allin_governance/_gatesuite/gates/g00_meta.py
+      +++ b/src/allin_governance/_gatesuite/gates/g00_meta.py
       @@ -802,4 +802,2 @@
       -
       -# local edit, will be overwritten by upgrade
@@ -336,7 +336,7 @@ g03 / g05 的提示里去掉了 `~/.dsvault`、`facts/machine/<id>`、`boundary`
 
 ### 门禁拷进目标仓后会判自己
 g03 的注释里写着完整的 32 位 hex 示例，`init` 把门禁拷进目标仓后，g03 扫到自己的注释
-就判红（`tools/gate/governance/gates/g03_credentials.py:83`）。注释已截断为
+就判红（`src/allin_governance/_gatesuite/gates/g03_credentials.py:83`）。注释已截断为
 `1801377264ed4b38…`，并注明「整串写进注释会判它自己」。
 
 ## 2.5.14 — 2026-11-29

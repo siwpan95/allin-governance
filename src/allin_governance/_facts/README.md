@@ -81,7 +81,7 @@ allin-governance facts verify_facts --selftest         # 造必错样本，证�
 
 ## 判据在哪（2026-10-30 12:35 起）
 
-判据**不在本目录**，在门禁 `tools/gate/governance/gates/g20_facts.py`。
+判据**不在本目录**，在门禁 `src/allin_governance/_gatesuite/gates/g20_facts.py`。
 `verify_facts.py` 只是把它包成 CLI，通过 `import g20_facts` 复用。
 
 **依赖方向是刻意反过来的**：
