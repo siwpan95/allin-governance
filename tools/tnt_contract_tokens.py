@@ -8,6 +8,7 @@ VERSION（release/datum）、P0-report.md 与 CHANGELOG.md（docs/evidence）。
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import sys
 from pathlib import Path
