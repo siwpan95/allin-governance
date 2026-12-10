@@ -370,7 +370,7 @@ def test_namespace_package_dir_still_missing_import_fails(tmp_path):
 
 def test_stale_repo_path(tmp_path):
     files = good()
-    files["start.bat"] = "cd D:\\allin\\tools\n"
+    files["start.bat"] = r"cd D:\allin\tools" + "\n"
     run = run_on(tmp_path, files)
     assert status_map(run)[7] == "fail"
     assert "start.bat" in details(run)[7]
@@ -621,37 +621,65 @@ def test_ci_missing(tmp_path):
 
 def test_dangerous_workflow_pr_target(tmp_path):
     files = good()
-    files[".github/workflows/ci.yml"] = (
-        "name: CI\non: pull_request_target\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
-        "    steps:\n      - uses: actions/checkout@v4\n"
-        "        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n")
+    files[".github/workflows/ci.yml"] = "\n".join([
+        "name: CI",
+        "on: pull_request_target",
+        "jobs:",
+        "  t:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+        "        with:",
+        "          ref: ${{ github.event.pull_request.head.sha }}",
+    ]) + "\n"
     run = run_on(tmp_path, files)
     assert status_map(run)[24] == "fail"
 
 
 def test_dangerous_workflow_script_injection(tmp_path):
     files = good()
-    files[".github/workflows/ci.yml"] = (
-        "name: CI\non: [issues]\njobs:\n  t:\n    runs-on: ubuntu-latest\n"
-        "    steps:\n      - run: echo \"${{ github.event.issue.title }}\"\n")
+    files[".github/workflows/ci.yml"] = "\n".join([
+        "name: CI",
+        "on: [issues]",
+        "jobs:",
+        "  t:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        '      - run: echo "${{ github.event.issue.title }}"',
+    ]) + "\n"
     run = run_on(tmp_path, files)
     assert status_map(run)[24] == "fail"
 
 
 def test_token_permissions_write_all(tmp_path):
     files = good()
-    files[".github/workflows/ci.yml"] = (
-        "name: CI\non: [push]\npermissions: write-all\njobs:\n  t:\n"
-        "    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n")
+    files[".github/workflows/ci.yml"] = "\n".join([
+        "name: CI",
+        "on: [push]",
+        "permissions: write-all",
+        "jobs:",
+        "  t:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: echo hi",
+    ]) + "\n"
     run = run_on(tmp_path, files)
     assert status_map(run)[25] == "fail"
 
 
 def test_unpinned_action(tmp_path):
     files = good()
-    files[".github/workflows/ci.yml"] = (
-        "name: CI\non: [push]\npermissions:\n  contents: read\njobs:\n  t:\n"
-        "    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n")
+    files[".github/workflows/ci.yml"] = "\n".join([
+        "name: CI",
+        "on: [push]",
+        "permissions:",
+        "  contents: read",
+        "jobs:",
+        "  t:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@v4",
+    ]) + "\n"
     run = run_on(tmp_path, files)
     assert status_map(run)[26] == "fail"
 

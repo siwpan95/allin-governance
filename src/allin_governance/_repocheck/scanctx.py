@@ -409,7 +409,7 @@ class ProjectContext:
             return None
         path = self.root / rel
         try:
-            with path.open("rb") as handle:
+            with path.open(mode="rb") as handle:
                 # 先读 4KB 嗅探 NUL 再决定要不要读全文：仓库里常有上万个
                 # 被跟踪的图片/视频，按「先读全文再判断」会白付成百 MB 的 IO。
                 head = handle.read(4096)

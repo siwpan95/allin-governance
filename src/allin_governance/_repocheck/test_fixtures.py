@@ -78,12 +78,20 @@ def build_repo(base: Path, spec: dict) -> Path:
 # ---------------------------------------------------------------------------
 
 #: 一段「各方面都合格」的 CI workflow：权限收窄、action 按 SHA 固定。
-CI_OK = (
-    "name: CI\non: [push]\npermissions:\n  contents: read\njobs:\n  t:\n"
-    "    runs-on: ubuntu-latest\n    steps:\n"
-    "      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11\n"
-    "      - run: pytest\n"
-)
+#: 逐行拼装而不是写成一串 ``\n`` 转义：YAML 的行尾换行与盘符字面量在源码层面
+#: 同形（g09 的 escaped-path-literal 判据），分行写既消歧义也好读。
+CI_OK = "\n".join([
+    "name: CI",
+    "on: [push]",
+    "permissions:",
+    "  contents: read",
+    "jobs:",
+    "  t:",
+    "    runs-on: ubuntu-latest",
+    "    steps:",
+    "      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11",
+    "      - run: pytest",
+]) + "\n"
 
 #: 一个「各方面都合格」的仓库文件集，各用例在此基础上做减法。
 GOOD_FILES: dict[str, str | None] = {

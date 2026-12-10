@@ -13,28 +13,28 @@ def run(path: Path) -> subprocess.CompletedProcess:
 
 def test_clean_source_passes(tmp_path):
     good = tmp_path / "good.py"
-    good.write_text(
-        "class Presence:\n"
-        "    def __copy__(self):\n"
-        "        raise RuntimeError('affine')\n"
-        "    def __deepcopy__(self, memo):\n"
-        "        raise RuntimeError('affine')\n"
-        "def consume(x: 'Presence'):\n"
-        "    return x\n", encoding="utf-8")
+    source = ("class Presence:\n"
+              "    def __copy__(self):\n"
+              "        raise RuntimeError('affine')\n"
+              "    def __deepcopy__(self, memo):\n"
+              "        raise RuntimeError('affine')\n"
+              "def consume(x: 'Presence'):\n"
+              "    return x\n")
+    good.write_text(source, encoding="utf-8")
     result = run(good)
     assert result.returncode == 0, result.stdout
 
 
 def test_amplify_and_promotion_are_loud(tmp_path):
     bad = tmp_path / "bad.py"
-    bad.write_text(
-        "class Presence:\n"
-        "    def __copy__(self):\n"
-        "        return self\n"
-        "def promote(p: 'Proof') -> 'Presence':\n"
-        "    return Presence()\n"
-        "def use(c):\n"
-        "    return c.amplify()\n", encoding="utf-8")
+    source = ("class Presence:\n"
+              "    def __copy__(self):\n"
+              "        return self\n"
+              "def promote(p: 'Proof') -> 'Presence':\n"
+              "    return Presence()\n"
+              "def use(c):\n"
+              "    return c.amplify()\n")
+    bad.write_text(source, encoding="utf-8")
     result = run(bad)
     assert result.returncode == 1
     assert "TNT001" in result.stdout

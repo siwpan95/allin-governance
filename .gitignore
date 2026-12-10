@@ -9,3 +9,10 @@ dist/
 .env
 *.pem
 *.key
+
+# 文档枢纽 ASCII 别名：docs/spec|facts|records|历史 是本机 junction，指向中文真身目录。
+# 克隆后用脚本重建，不入库 —— 否则同一份内容会被当成两份文档（g15 的 D6 只核对指向）。
+docs/spec
+docs/facts
+docs/records
+docs/历史
