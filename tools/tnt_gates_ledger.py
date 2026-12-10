@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(os.environ.get("TNT_LANG_HOME", ROOT.parent / "tnt-lang")) / "src"))
 from tntlang.ledger import emit
 env = dict(os.environ)
-env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "build" / "lib"), env.get("PYTHONPATH", "")])
+env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "src"), env.get("PYTHONPATH", "")])
 env["PYTHONIOENCODING"] = "utf-8"
 gates = sorted((ROOT / "src" / "allin_governance" / "_gatesuite" / "gates").glob("g[0-9][0-9]_*.py"))
 ok = 0
