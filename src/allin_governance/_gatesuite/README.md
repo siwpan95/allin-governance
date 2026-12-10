@@ -1,5 +1,14 @@
 # `governance/` — 治理内核的可执行门禁（allin 侧）
 
+> **命令口径（2026-12 实测）**：npm 脚本层随 allin 拆分已移除（`package.json` 的 `scripts` 为空）。门禁的真实入口是模块形态：
+>
+> ```bash
+> PYTHONPATH=src python -m allin_governance._gatesuite.gates.g19_docs_refs --root .
+> PYTHONPATH=src python -m allin_governance._gatesuite.gates.g00_meta --root .
+> ```
+>
+> 注意：`PYTHONPATH=build/lib` 是安装副本，会遮蔽 `src/`。
+
 > **这是什么**：把「工作区治理」的规则从**文字**变成**退出码**，并随本仓一起交付 —— 克隆下来就能跑，不依赖任何本机路径或私有工具。
 > **口径（2026-10-26 并入）**：本目录原是 `siwpan/deepseek-harness` 的 `governance/` 内核，于 2026-10-26 整体并入 `allin` 的 `tools/gate/governance/`，原 DSH 远端已删除。
 > **规则事实源**：规则本身来自本仓 `docs/规范/` 与 `docs/事实源/`；**本目录是它的可执行落地**，逐条对应关系见 [`RULES.md`](RULES.md)。
@@ -8,11 +17,8 @@
 ## 一、怎么跑（allin 侧命令）
 
 ```powershell
-npm run check                        # 一条命令：治理门禁 + 文档契约 + .ps1 编码
 # 以下命令针对**消费仓**布局（由 `init` 铺出 <仓根>/tools/gate/...），本仓没有那些文件。
 # gov-cmd: allow 是给命令判据的行内标注：这条命令不是本仓的失效引用，是另一套布局的示例。
-npm run check:governance            # gov-cmd: allow 全部门禁，仓内判据
-npm run check:governance:selfcheck  # gov-cmd: allow 证明每个门禁仍能抓到注入的缺陷
 node src/allin_governance/_gatesuite/run.ts --list            # gov-cmd: allow 列出 id / 档位 / 覆盖的规则
 node src/allin_governance/_gatesuite/run.ts --only g01-paths # gov-cmd: allow 只跑某几条
 node src/allin_governance/_gatesuite/run.ts --no-profile     # gov-cmd: allow 只看仓内
@@ -28,9 +34,7 @@ python -m allin_governance._gatesuite.gates.g14_preset                  # 单跑
 或显式 `node src/allin_governance/_gatesuite/run.ts --only g14-preset`（不带 `--no-profile`）。两种模式都有 A/B 实证：
 带标志时输出里 0 条 profile 解析行，不带时 1 条。
 
-**提交时自动跑**：`pre-commit` 钩子会执行 `npm run check:precommit`（13 条快速子集，约 8 秒）：
 排除 `g00-meta`（契约自检要跑完 15 条门禁的 `--selfcheck`，约 20 秒）与 `g04-push-evidence`（要连远端，离线会等超时）。
-这两条与其余全量核查仍由 `npm run check` 覆盖；子集清单只在 `package.json` 里定义一处，钩子不复制。
 
 **退出码（全部门禁统一）**：`0` 干净 · `1` 基线之外的新阻断 · `2` 用法错误 · `3` 环境错误。
 `run.ts` 按「最坏优先」聚合（`3` > `2` > `1` > `0`）；任何一条非 0 都不会被吞掉。
@@ -96,9 +100,8 @@ git diff src/allin_governance/_gatesuite/baseline/                              
 
 1. 写 `tools/gate/governance/gates/gNN_<name>.py`，`import govlib`（`sys.path` 指向 `../runtime`），核心判定写成 `scan(...) -> Report`；
 2. 在文件末尾加 `selfcheck()`：注入真实破坏用例 → `check.detects(...)`；干净样例 → `check.quiet(...)`；末尾 `return check.finish()`；
-3. 在 `tools/gate/governance/registry.json` 登记（含 `rules` 与 `baseline` 路径）；
-4. 在 `tools/gate/governance/RULES.md` §三/§四 写清它覆盖哪条规则、判据与已知豁免；
-5. 跑 `npm run check:governance:selfcheck` 与 `npm run check:governance`，两条都绿才算完成。
+3. 在 `src/allin_governance/_gatesuite/registry.json` 登记（含 `rules` 与 `baseline` 路径）；
+4. 在 `src/allin_governance/_gatesuite/RULES.md` §三/§四 写清它覆盖哪条规则、判据与已知豁免；
 
 ## 六、与既有门禁的关系（不要重复造）
 
