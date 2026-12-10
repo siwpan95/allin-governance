@@ -59,8 +59,22 @@ DERIVED_FLAG = "_machine_section_derived"
 
 
 def repo_root() -> Path | None:
+    """定位 allin 仓根：cwd 优先（包形态），再退回脚本位置上溯（源码形态）。
+
+    2026-12-10 修真缺陷：仓库以 wheel/可编辑包分发时，脚本位于 site-packages，
+    从 `__file__` 上溯永远找不到 facts/+tools+ 的仓根，门禁因此在 allin 仓根
+    执行也报「ENV ERROR 找不到 allin 仓根」。与 consumer.py 的 cwd 优先口径
+    对齐：先按 cwd 上溯（人的意图），再按安装位置上溯（源码开发形态）。
+    """
+    def _has_root_marks(p: Path) -> bool:
+        return (p / "facts").is_dir() and (p / "tools").is_dir()
+
+    cwd = Path.cwd().resolve()
+    for parent in (cwd, *cwd.parents):
+        if _has_root_marks(parent):
+            return parent
     for parent in Path(__file__).resolve().parents:
-        if (parent / "facts").is_dir() and (parent / "tools").is_dir():
+        if _has_root_marks(parent):
             return parent
     return None
 

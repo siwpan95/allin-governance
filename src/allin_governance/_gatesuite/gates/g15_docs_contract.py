@@ -609,7 +609,10 @@ def build_fixture(kind: str, base: str, skip_aliases: bool = False) -> str:
     for hub in ("README.md", "INDEX.md"):
         with io.open(os.path.join(docs, hub), "w", encoding="utf-8") as f:
             f.write("# 门面\n")
-    os.makedirs(os.path.join(docs, "md"), exist_ok=True)   # 历史树真身（D6 需要）
+    # 2026-12-10 全哥拍板：中文「历史」是真身，md 是 ASCII 别名。夹具须同口径，
+    # 否则 clean 用例建成 md 真身 + 无历史 ⇒ 新版 D6 报「真身目录缺失」假阳性。
+    # alias 由下方 ALIASES 循环统一建（md -> 历史），这里只建中文真身。
+    os.makedirs(os.path.join(docs, "历史"), exist_ok=True)
 
     # 自述份数行（D8）：夹具实际为 根 2 + 规范 1 + 事实源 2 + 记录 3 = 8
     c_root, c_spec, c_fact, c_rec = 2, 1, 2, 3
