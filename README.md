@@ -86,3 +86,5 @@ python scripts/release_preflight.py --install   # 版本对账 / dist 干净 / s
 ## 许可
 
 MIT-0
+
+> 新克隆首次使用：先跑 `python scripts/bootstrap_doc_aliases.py` 重建 docs 的四个别名目录（junction 无法随 git 分发），否则 g15 的 D6 会判红；`--check` 只体检不修改。
