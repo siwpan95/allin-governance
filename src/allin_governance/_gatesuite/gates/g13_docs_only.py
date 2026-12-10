@@ -45,7 +45,9 @@ SCOPE_PREFIX = "docs/"
 #: .py 必被拦；相关构建脚本另置于 scripts/，不破坏门禁自检完整性。
 ALLOWED_SUFFIXES = (".md", ".mdx", ".txt", ".json", ".yaml", ".yml", ".png", ".jpg", ".jpeg",
                     ".gif", ".webp", ".svg", ".csv", ".mmd", ".css", ".html",
-                    ".pptx", ".pdf", ".xlsx", ".slide")
+                    ".pptx", ".pdf", ".xlsx", ".slide", ".tntm")
+#: 2026-12-10 补 .tntm：机器绑定密文月账（tnt/machine/v1）是只增不改的机器事实密文，
+#: 与 .md 同源；govrule 的 g13-docs-ext 白名单同批补，两侧保持一致（少一个即误报）。
 
 #: Extensions that must never appear under docs/ even though they are text.
 BLOCKED_SUFFIXES = (".py", ".sh", ".bash", ".ps1", ".cmd", ".bat", ".js", ".mjs", ".ts", ".tsx",

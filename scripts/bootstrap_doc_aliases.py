@@ -15,8 +15,11 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# 中文目录是真身（入 git），ASCII 目录是别名（junction，不入库）。
+# 2026-12-10 全哥拍板：历史真身就是中文「历史」，以中文为真身；原第 4 对
+# ("docs/历史", "docs/历史") 自指且真身缺失，导致 g15 D6 判红，改为 md -> 历史。
 PAIRS = [("docs/spec", "docs/规范"), ("docs/facts", "docs/事实源"),
-         ("docs/records", "docs/记录"), ("docs/历史", "docs/历史")]
+         ("docs/records", "docs/记录"), ("docs/md", "docs/历史")]
 
 
 def same(a: Path, b: Path) -> bool:
