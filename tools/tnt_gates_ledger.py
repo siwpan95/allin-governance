@@ -12,7 +12,7 @@ gates = sorted((ROOT / "src" / "allin_governance" / "_gatesuite" / "gates").glob
 ok = 0
 for gate in gates:
     mod = f"allin_governance._gatesuite.gates.{gate.stem}"
-    proc = subprocess.run([sys.executable, "-m", mod, "--root", ".", "--quiet"],
+    proc = subprocess.run([sys.executable, "-m", mod, "--root", "."],
                           cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8", env=env)
     tail = ((proc.stdout or "").strip().splitlines() or ["(no output)"])[-1][:150]
     good = proc.returncode == 0
